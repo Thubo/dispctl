@@ -15,6 +15,8 @@ public sealed record PlannedDisplay
     public required int Y { get; init; }
     public required bool Primary { get; init; }
     public required int Rotation { get; init; }
+    public bool? Hdr { get; init; }
+    public int? ScalePercent { get; init; }
 
     /// <summary>
     /// True when the display was preserved because unlisted="keep" rather than explicitly listed.

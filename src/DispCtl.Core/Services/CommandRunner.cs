@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using DispCtl.Core.Backend;
+using DispCtl.Core.Interop;
 using DispCtl.Core.Models;
 
 namespace DispCtl.Core.Services;
@@ -27,7 +28,7 @@ public sealed class CommandRunner
     private static readonly HashSet<string> ApplyFlags = new(StringComparer.OrdinalIgnoreCase) { "dry-run", "force", "confirm" };
     private static readonly HashSet<string> ConfirmOptionalValues = new(StringComparer.OrdinalIgnoreCase) { "confirm" };
     private static readonly HashSet<string> SetFlags = new(StringComparer.OrdinalIgnoreCase) { "dry-run", "force", "primary", "enable", "disable", "confirm" };
-    private static readonly HashSet<string> SetValues = new(StringComparer.OrdinalIgnoreCase) { "monitor", "res", "refresh", "pos", "rotation", "config" };
+    private static readonly HashSet<string> SetValues = new(StringComparer.OrdinalIgnoreCase) { "monitor", "res", "refresh", "pos", "rotation", "hdr", "scale", "config" };
     private static readonly HashSet<string> ShortcutValues = new(StringComparer.OrdinalIgnoreCase) { "out", "name", "icon", "config" };
 
     private readonly IDisplayBackend _backend;
@@ -122,7 +123,17 @@ public sealed class CommandRunner
             sb.AppendLine(CultureInfo.InvariantCulture, $"  EDID  : {(string.IsNullOrWhiteSpace(d.Edid) ? "-" : d.Edid)}");
             if (d.IsActive)
             {
-                sb.AppendLine(CultureInfo.InvariantCulture, $"  Mode  : {d.Width}x{d.Height} @ {d.RefreshHz:0.##} Hz  pos=({d.PositionX},{d.PositionY})  rot={d.Rotation}deg");
+                string extras = string.Empty;
+                if (d.ScalePercent.HasValue)
+                {
+                    extras += string.Create(CultureInfo.InvariantCulture, $"  scale={d.ScalePercent.Value}%");
+                }
+                if (d.HdrSupported)
+                {
+                    extras += $"  hdr={(d.HdrEnabled == true ? "on" : "off")}";
+                }
+
+                sb.AppendLine(CultureInfo.InvariantCulture, $"  Mode  : {d.Width}x{d.Height} @ {d.RefreshHz:0.##} Hz  pos=({d.PositionX},{d.PositionY})  rot={d.Rotation}deg{extras}");
             }
             if (!string.IsNullOrWhiteSpace(d.DevicePath))
             {
@@ -271,6 +282,31 @@ public sealed class CommandRunner
             rotation = deg;
         }
 
+        bool? hdr = null;
+        string? hdrRaw = opts.GetValue("hdr");
+        if (!string.IsNullOrWhiteSpace(hdrRaw))
+        {
+            hdr = hdrRaw.Trim().ToLowerInvariant() switch
+            {
+                "on" or "true" => true,
+                "off" or "false" => false,
+                _ => throw new ArgumentException($"Invalid HDR value '{hdrRaw}'. Expected 'on' or 'off'.")
+            };
+        }
+
+        int? scalePercent = null;
+        string? scaleRaw = opts.GetValue("scale");
+        if (!string.IsNullOrWhiteSpace(scaleRaw))
+        {
+            string normalizedScale = scaleRaw.Trim().TrimEnd('%');
+            if (!int.TryParse(normalizedScale, NumberStyles.None, CultureInfo.InvariantCulture, out int scale) ||
+                !CcdNative.IsValidDpiScale(scale))
+            {
+                return UsageError($"Invalid scale '{scaleRaw}'. Expected one of {string.Join(", ", CcdNative.SupportedDpiScales)}%.");
+            }
+            scalePercent = scale;
+        }
+
         string configPath = ProfileStore.ResolveConfigPath(opts.GetValue("config"), baseDir, appDataDir);
         var config = ProfileStore.LoadIfExists(configPath);
         var displays = _backend.QueryDisplays();
@@ -286,6 +322,8 @@ public sealed class CommandRunner
             Primary = opts.HasFlag("primary") ? true : null,
             Enabled = disable ? false : (enable ? true : null),
             Rotation = rotation,
+            Hdr = hdr,
+            ScalePercent = scalePercent,
             Force = force
         };
 
@@ -351,9 +389,18 @@ public sealed class CommandRunner
         {
             string role = d.Primary ? "primary" : "secondary";
             string origin = d.KeptImplicitly ? "kept" : d.MatchTier;
+            string extras = string.Empty;
+            if (d.Hdr.HasValue)
+            {
+                extras += $", hdr={(d.Hdr.Value ? "on" : "off")}";
+            }
+            if (d.ScalePercent.HasValue)
+            {
+                extras += string.Create(CultureInfo.InvariantCulture, $", scale={d.ScalePercent.Value}%");
+            }
             sb.AppendLine(
                 CultureInfo.InvariantCulture,
-                $"  ACTIVE   {d.Display.DisplayLabel} [{origin}] -> {d.Width}x{d.Height} @ {d.RefreshHz:0.##} Hz, {role} ({d.X},{d.Y}), rot={d.Rotation}deg");
+                $"  ACTIVE   {d.Display.DisplayLabel} [{origin}] -> {d.Width}x{d.Height} @ {d.RefreshHz:0.##} Hz, {role} ({d.X},{d.Y}), rot={d.Rotation}deg{extras}");
         }
 
         foreach (var d in plan.DisabledDisplays)
@@ -561,6 +608,7 @@ public sealed class CommandRunner
           dispctl apply <profile> [--dry-run] [--confirm [seconds]] [--force] [--config <path>]
           dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>]
                       [--primary] [--enable|--disable] [--rotation <0|90|180|270>]
+                      [--hdr <on|off>] [--scale <percent>]
                       [--dry-run] [--confirm [seconds]] [--force] [--config <path>]
           dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]
           dispctl --version

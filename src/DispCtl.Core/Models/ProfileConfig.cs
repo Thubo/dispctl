@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace DispCtl.Core.Models;
 
 /// <summary>
@@ -70,4 +72,15 @@ public sealed class DisplayTargetConfig
     /// Clockwise rotation in degrees: 0, 90, 180, or 270.
     /// </summary>
     public int? Rotation { get; set; }
+
+    /// <summary>
+    /// Optional per-monitor HDR state (true = on, false = off).
+    /// </summary>
+    public bool? Hdr { get; set; }
+
+    /// <summary>
+    /// Optional per-monitor Windows DPI scaling percentage (e.g. 100, 125, 150, 200).
+    /// </summary>
+    [JsonPropertyName("scale")]
+    public int? ScalePercent { get; set; }
 }

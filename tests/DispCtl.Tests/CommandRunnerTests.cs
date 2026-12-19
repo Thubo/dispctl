@@ -41,7 +41,9 @@ public sealed class CommandRunnerTests : IDisposable
     [Fact]
     public void ListPlainText_UsesInvariantDecimalAndAsciiRotation()
     {
-        var backend = new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor(), MockDisplayBackend.SecondaryMonitor()]);
+        var primary = MockDisplayBackend.PrimaryMonitor() with { ScalePercent = 125, HdrSupported = true, HdrEnabled = false };
+        var secondary = MockDisplayBackend.SecondaryMonitor() with { ScalePercent = 100, HdrSupported = false, HdrEnabled = null };
+        var backend = new MockDisplayBackend([primary, secondary]);
         var runner = new CommandRunner(backend);
 
         var res = runner.Execute(["list"]);
@@ -49,6 +51,8 @@ public sealed class CommandRunnerTests : IDisposable
         Assert.Contains("143.98 Hz", res.Output);
         Assert.Contains("59.94 Hz", res.Output);
         Assert.Contains("rot=0deg", res.Output);
+        Assert.Contains("scale=125%", res.Output);
+        Assert.Contains("hdr=off", res.Output);
         Assert.DoesNotContain("°", res.Output);
     }
 
@@ -141,6 +145,8 @@ public sealed class CommandRunnerTests : IDisposable
     [InlineData("set", "--monitor", "ACME", "--refresh", "Infinity")]
     [InlineData("set", "--monitor", "ACME", "--pos", "100")]
     [InlineData("set", "--monitor", "ACME", "--rotation", "45")]
+    [InlineData("set", "--monitor", "ACME", "--hdr", "maybe")]
+    [InlineData("set", "--monitor", "ACME", "--scale", "110")]
     public void InvalidArguments_ReturnExitCode2(params string[] args)
     {
         var runner = new CommandRunner(new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]));
@@ -287,6 +293,21 @@ public sealed class CommandRunnerTests : IDisposable
 
         Assert.Equal(1, res.ExitCode);
         Assert.Contains("Failed to revert", res.Error);
+    }
+
+    [Fact]
+    public void Set_WithHdrAndScale_PassesValuesToBackend()
+    {
+        var primary = MockDisplayBackend.PrimaryMonitor() with { HdrSupported = true, HdrEnabled = false, ScalePercent = 100 };
+        var backend = new MockDisplayBackend([primary]);
+        var runner = new CommandRunner(backend);
+
+        var res = runner.Execute(["set", "--monitor", "ACME", "--hdr", "on", "--scale", "125%", "--dry-run", "--config", Path.Combine(_tempDir, "none.json")]);
+        Assert.Equal(0, res.ExitCode);
+        Assert.Contains("hdr=on", res.Output);
+        Assert.Contains("scale=125%", res.Output);
+        Assert.True(backend.Calls[0].Active[0].Hdr);
+        Assert.Equal(125, backend.Calls[0].Active[0].ScalePercent);
     }
 
     [Fact]

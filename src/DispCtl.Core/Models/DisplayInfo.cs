@@ -41,6 +41,21 @@ public sealed record DisplayInfo
     public int Rotation { get; init; }
 
     /// <summary>
+    /// True when the active display reports Windows Advanced Color (HDR) support.
+    /// </summary>
+    public bool HdrSupported { get; init; }
+
+    /// <summary>
+    /// Current HDR state for active displays that support it; null otherwise.
+    /// </summary>
+    public bool? HdrEnabled { get; init; }
+
+    /// <summary>
+    /// Current Windows DPI scaling percentage (e.g. 100, 125, 150) for active displays.
+    /// </summary>
+    public int? ScalePercent { get; init; }
+
+    /// <summary>
     /// Best-effort heuristic indicating a virtual/indirect display driver.
     /// </summary>
     public bool IsVirtual { get; init; }

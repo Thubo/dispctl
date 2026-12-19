@@ -12,6 +12,44 @@ public sealed class CcdNativeTests
         Assert.Equal(72, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_PATH_INFO>());
         Assert.Equal(64, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_MODE_INFO>());
         Assert.Equal(420, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_TARGET_DEVICE_NAME>());
+        Assert.Equal(32, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>());
+        Assert.Equal(24, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>());
+        Assert.Equal(32, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET>());
+        Assert.Equal(24, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_SET>());
+    }
+
+    [Theory]
+    [InlineData(100, true)]
+    [InlineData(125, true)]
+    [InlineData(150, true)]
+    [InlineData(200, true)]
+    [InlineData(500, true)]
+    [InlineData(0, false)]
+    [InlineData(110, false)]
+    [InlineData(130, false)]
+    [InlineData(600, false)]
+    public void IsValidDpiScale_ValidatesStandardWindowsValues(int percent, bool expected)
+    {
+        Assert.Equal(expected, CcdNative.IsValidDpiScale(percent));
+    }
+
+    [Fact]
+    public void ResolveAndComputeRelativeDpi_RespectsRecommendedAndBounds()
+    {
+        // min=-1, max=3 means recommended=125%, range=100%..225%
+        Assert.Equal(100, CcdNative.ResolveDpiPercent(-1, -1));
+        Assert.Equal(125, CcdNative.ResolveDpiPercent(-1, 0));
+        Assert.Equal(150, CcdNative.ResolveDpiPercent(-1, 1));
+        Assert.Null(CcdNative.ResolveDpiPercent(0, 99));
+
+        Assert.True(CcdNative.TryComputeRelativeDpi(100, -1, 3, out int relLow, out _));
+        Assert.Equal(-1, relLow);
+
+        Assert.True(CcdNative.TryComputeRelativeDpi(150, -1, 3, out int relHigh, out _));
+        Assert.Equal(1, relHigh);
+
+        Assert.False(CcdNative.TryComputeRelativeDpi(400, -1, 3, out _, out string outOfRangeErr));
+        Assert.Contains("outside this display's supported range", outOfRangeErr);
     }
 
     [Theory]

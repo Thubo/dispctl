@@ -1,3 +1,4 @@
+using DispCtl.Core.Interop;
 using DispCtl.Core.Models;
 
 namespace DispCtl.Core.Services;
@@ -16,6 +17,8 @@ public sealed class AdHocSetOptions
     public bool? Primary { get; init; }
     public bool? Enabled { get; init; }
     public int? Rotation { get; init; }
+    public bool? Hdr { get; init; }
+    public int? ScalePercent { get; init; }
     public bool Force { get; init; }
 }
 
@@ -63,7 +66,7 @@ public static class ProfilePlanner
                 continue;
             }
 
-            string? validationError = ValidateModeValues(entry.Width, entry.Height, entry.RefreshHz, entry.Rotation, $"Profile '{profileName}' entry '{entry.Monitor}'");
+            string? validationError = ValidateModeValues(entry.Width, entry.Height, entry.RefreshHz, entry.Rotation, entry.ScalePercent, $"Profile '{profileName}' entry '{entry.Monitor}'");
             if (validationError is not null)
             {
                 return Blocked(validationError);
@@ -79,6 +82,11 @@ public static class ProfilePlanner
             var disp = match.Display;
             claimed.Add(disp.TargetKey);
 
+            if (entry.Hdr == true && disp.IsActive && !disp.HdrSupported)
+            {
+                warnings.Add($"Monitor '{disp.DisplayLabel}' does not report HDR support; enabling HDR may fail.");
+            }
+
             planned.Add(new PlannedDisplay
             {
                 Display = disp,
@@ -91,6 +99,8 @@ public static class ProfilePlanner
                 Y = entry.Y ?? (disp.IsActive ? disp.PositionY : 0),
                 Primary = entry.Primary ?? false,
                 Rotation = entry.Rotation ?? disp.Rotation,
+                Hdr = entry.Hdr,
+                ScalePercent = entry.ScalePercent,
                 KeptImplicitly = false
             });
         }
@@ -124,7 +134,7 @@ public static class ProfilePlanner
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(currentDisplays);
 
-        string? validationError = ValidateModeValues(options.Width, options.Height, options.RefreshHz, options.Rotation, $"Set '{options.MonitorSelector}'");
+        string? validationError = ValidateModeValues(options.Width, options.Height, options.RefreshHz, options.Rotation, options.ScalePercent, $"Set '{options.MonitorSelector}'");
         if (validationError is not null)
         {
             return Blocked(validationError);
@@ -141,6 +151,11 @@ public static class ProfilePlanner
 
         var target = match.Display;
         bool willEnable = options.Enabled ?? true;
+
+        if (willEnable && options.Hdr == true && target.IsActive && !target.HdrSupported)
+        {
+            warnings.Add($"Monitor '{target.DisplayLabel}' does not report HDR support; enabling HDR may fail.");
+        }
 
         var planned = new List<PlannedDisplay>();
         foreach (var disp in currentDisplays)
@@ -164,6 +179,8 @@ public static class ProfilePlanner
                     Y = options.Y ?? (disp.IsActive ? disp.PositionY : 0),
                     Primary = options.Primary ?? disp.IsPrimary,
                     Rotation = options.Rotation ?? disp.Rotation,
+                    Hdr = options.Hdr,
+                    ScalePercent = options.ScalePercent,
                     KeptImplicitly = false
                 });
             }
@@ -194,12 +211,16 @@ public static class ProfilePlanner
 
         return currentDisplays
             .Where(d => d.IsActive)
-            .Select(d => CreateKeptDisplay(d, primary: d.IsPrimary))
+            .Select(d => CreateKeptDisplay(d, primary: d.IsPrimary) with
+            {
+                Hdr = d.HdrSupported ? d.HdrEnabled : null,
+                ScalePercent = d.ScalePercent
+            })
             .OrderByDescending(d => d.Primary)
             .ToList();
     }
 
-    private static string? ValidateModeValues(uint? width, uint? height, double? refreshHz, int? rotation, string context)
+    private static string? ValidateModeValues(uint? width, uint? height, double? refreshHz, int? rotation, int? scalePercent, string context)
     {
         if (width == 0)
         {
@@ -219,6 +240,11 @@ public static class ProfilePlanner
         if (rotation.HasValue && rotation.Value is not (0 or 90 or 180 or 270))
         {
             return $"{context}: rotation must be 0, 90, 180, or 270.";
+        }
+
+        if (scalePercent.HasValue && !CcdNative.IsValidDpiScale(scalePercent.Value))
+        {
+            return $"{context}: scale must be one of {string.Join(", ", CcdNative.SupportedDpiScales)}%.";
         }
 
         return null;

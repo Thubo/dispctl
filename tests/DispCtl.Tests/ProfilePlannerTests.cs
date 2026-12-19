@@ -337,4 +337,59 @@ public sealed class ProfilePlannerTests
         Assert.Equal(2, plan.ActiveDisplays.Count);
         Assert.Empty(plan.DisabledDisplays);
     }
+
+    [Fact]
+    public void InvalidScaleInProfile_BlocksPlan()
+    {
+        var config = new ProfileConfig
+        {
+            Profiles = new Dictionary<string, DisplayProfile>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["bad-scale"] = new() { Displays = [new() { Monitor = "ACME", ScalePercent = 111 }] }
+            }
+        };
+
+        Assert.True(ProfilePlanner.BuildProfilePlan("bad-scale", config, [MockDisplayBackend.PrimaryMonitor()]).IsBlocked);
+    }
+
+    [Fact]
+    public void HdrEnableOnSdrMonitor_EmitsWarning()
+    {
+        var sdr = MockDisplayBackend.PrimaryMonitor() with { HdrSupported = false, HdrEnabled = null };
+        var plan = ProfilePlanner.BuildAdHocPlan(
+            new AdHocSetOptions { MonitorSelector = "ACME", Hdr = true },
+            null,
+            [sdr]);
+
+        Assert.False(plan.IsBlocked);
+        Assert.Contains(plan.Warnings, w => w.Contains("does not report HDR support"));
+    }
+
+    [Fact]
+    public void CaptureRollbackDisplays_PreservesHdrAndScale()
+    {
+        var hdrMonitor = MockDisplayBackend.PrimaryMonitor() with
+        {
+            HdrSupported = true,
+            HdrEnabled = false,
+            ScalePercent = 125
+        };
+        var sdrMonitor = MockDisplayBackend.SecondaryMonitor() with
+        {
+            HdrSupported = false,
+            HdrEnabled = null,
+            ScalePercent = 100
+        };
+
+        var rollback = ProfilePlanner.CaptureRollbackDisplays([hdrMonitor, sdrMonitor]);
+        Assert.Equal(2, rollback.Count);
+
+        var rHdr = rollback.Single(d => d.Display.FriendlyName == "ACME-27Q");
+        Assert.False(rHdr.Hdr);
+        Assert.Equal(125, rHdr.ScalePercent);
+
+        var rSdr = rollback.Single(d => d.Display.FriendlyName == "BETA-24F");
+        Assert.Null(rSdr.Hdr);
+        Assert.Equal(100, rSdr.ScalePercent);
+    }
 }

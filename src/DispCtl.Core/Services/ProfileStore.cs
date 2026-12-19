@@ -159,7 +159,9 @@ public static partial class ProfileStore
                 X = disp.PositionX,
                 Y = disp.PositionY,
                 Primary = disp.IsPrimary,
-                Rotation = disp.Rotation != 0 ? disp.Rotation : null
+                Rotation = disp.Rotation != 0 ? disp.Rotation : null,
+                Hdr = disp.HdrSupported ? disp.HdrEnabled : null,
+                ScalePercent = disp.ScalePercent
             });
         }
 

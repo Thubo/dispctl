@@ -73,7 +73,7 @@ Shortcuts created by `dispctl shortcut` target the companion windowless launcher
 | `dispctl profiles [--config <path>]` | List profiles defined in the active `profiles.json`. |
 | `dispctl save <profile> [--config <path>]` | Snapshot the current active display layout into `profiles.json`. |
 | `dispctl apply <profile> [--dry-run] [--confirm [seconds]] [--force] [--config <path>]` | Validate or apply a saved profile atomically via CCD (optional auto-revert safety timer). |
-| `dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable\|--disable] [--rotation <0\|90\|180\|270>] [--dry-run] [--confirm [seconds]] [--force]` | Apply an ad-hoc change to a single display without editing a profile. |
+| `dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable\|--disable] [--rotation <0\|90\|180\|270>] [--hdr <on\|off>] [--scale <percent>] [--dry-run] [--confirm [seconds]] [--force]` | Apply an ad-hoc change to a single display without editing a profile. |
 | `dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]` | Create a Windows `.lnk` shortcut pointing to `dispctlw.exe`, with an optional custom icon. |
 | `dispctl --version` | Print the version. |
 | `dispctl --help` | Print CLI usage. |

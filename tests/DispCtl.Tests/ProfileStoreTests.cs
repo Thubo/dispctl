@@ -18,8 +18,18 @@ public sealed class ProfileStoreTests : IDisposable
         string path = Path.Combine(_tempDir, "profiles.json");
         var displays = new[]
         {
-            MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 144, x: 0, y: 0),
-            MockDisplayBackend.SecondaryMonitor(active: true, primary: false, hz: 60, x: 2560, y: 0),
+            MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 144, x: 0, y: 0) with
+            {
+                HdrSupported = true,
+                HdrEnabled = true,
+                ScalePercent = 125
+            },
+            MockDisplayBackend.SecondaryMonitor(active: true, primary: false, hz: 60, x: 2560, y: 0) with
+            {
+                HdrSupported = false,
+                HdrEnabled = null,
+                ScalePercent = 100
+            },
             MockDisplayBackend.VirtualDisplay(active: false)
         };
 
@@ -36,8 +46,12 @@ public sealed class ProfileStoreTests : IDisposable
         Assert.Equal(2, profile.Displays.Count);
         Assert.True(profile.Displays[0].Primary);
         Assert.Equal(144, profile.Displays[0].RefreshHz);
+        Assert.True(profile.Displays[0].Hdr);
+        Assert.Equal(125, profile.Displays[0].ScalePercent);
         Assert.Equal(60, profile.Displays[1].RefreshHz);
         Assert.Equal(2560, profile.Displays[1].X);
+        Assert.Null(profile.Displays[1].Hdr);
+        Assert.Equal(100, profile.Displays[1].ScalePercent);
     }
 
     [Fact]

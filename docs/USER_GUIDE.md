@@ -191,6 +191,10 @@ dispctl set --monitor "ACME-27Q" --primary --pos 0,0
 # Disable or re-enable a monitor (keeps all other active displays as-is)
 dispctl set --monitor "BETA-24F" --disable
 dispctl set --monitor "BETA-24F" --enable
+
+# Toggle HDR on/off and set Windows DPI scaling
+dispctl set --monitor "ACME-27Q" --hdr on --scale 125%
+dispctl set --monitor "ACME-27Q" --hdr off --scale 100%
 ```
 
 Add `--dry-run` to any `set` command to validate before applying. Both `--option value` and `--option=value` syntax are supported.
@@ -289,6 +293,8 @@ Exit codes returned by both `dispctl.exe` and `dispctlw.exe`:
 | `x` / `y` | No | Desktop position in pixels (see coordinate rules below). |
 | `primary` | No | `true` to mark this display as the Windows primary monitor. |
 | `rotation` | No | Clockwise rotation in degrees: `0`, `90`, `180`, or `270`. |
+| `hdr` | No | Optional per-monitor HDR state (`true` = on, `false` = off). |
+| `scale` | No | Optional Windows DPI scaling percentage (`100`, `125`, `150`, `175`, `200`, ... `500`). |
 
 ### Coordinates & Primary Display Normalization
 

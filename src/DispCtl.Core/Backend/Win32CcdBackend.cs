@@ -30,6 +30,10 @@ public sealed class Win32CcdBackend : IDisplayBackend
             uint refreshNum = path.targetInfo.refreshRate.Numerator;
             uint refreshDen = path.targetInfo.refreshRate.Denominator;
 
+            bool hdrSupported = false;
+            bool? hdrEnabled = null;
+            int? scalePercent = null;
+
             if (isActive)
             {
                 uint srcIdx = path.sourceInfo.modeInfoIdx;
@@ -57,6 +61,9 @@ public sealed class Win32CcdBackend : IDisplayBackend
                         refreshDen = vSync.Denominator;
                     }
                 }
+
+                (hdrSupported, hdrEnabled) = GetAdvancedColorInfo(path.targetInfo.adapterId, path.targetInfo.id);
+                scalePercent = GetDpiScalePercent(path.sourceInfo.adapterId, path.sourceInfo.id);
             }
 
             string friendly = targetName?.monitorFriendlyDeviceName ?? string.Empty;
@@ -93,6 +100,9 @@ public sealed class Win32CcdBackend : IDisplayBackend
                 RefreshNumerator = isActive ? refreshNum : 0,
                 RefreshDenominator = isActive ? refreshDen : 0,
                 Rotation = isActive ? CcdNative.CcdRotationToDegrees(path.targetInfo.rotation) : 0,
+                HdrSupported = hdrSupported,
+                HdrEnabled = hdrEnabled,
+                ScalePercent = scalePercent,
                 IsVirtual = isVirtual
             });
         }
@@ -250,6 +260,54 @@ public sealed class Win32CcdBackend : IDisplayBackend
                         $"Topology applied, but failed to set {planned.Display.DisplayLabel} to {planned.RefreshHz:0.##} Hz: {polishMsg}"),
                     Details = details
                 };
+            }
+        }
+
+        // Post-apply HDR and DPI scaling (only for explicitly requested targets).
+        if (activeDisplays.Any(d => d.Hdr.HasValue || d.ScalePercent.HasValue))
+        {
+            var refreshed = QueryDisplays();
+            foreach (var planned in activeDisplays)
+            {
+                var actual = refreshed.FirstOrDefault(d => d.TargetKey == planned.Display.TargetKey);
+                if (actual is null || !actual.IsActive)
+                {
+                    continue;
+                }
+
+                var adapterId = new CcdNative.LUID { LowPart = actual.AdapterLowPart, HighPart = actual.AdapterHighPart };
+
+                if (planned.Hdr.HasValue)
+                {
+                    var (hdrRc, hdrMsg) = ApplyHdrState(adapterId, actual.TargetId, actual, planned.Hdr.Value);
+                    details.Add(hdrMsg);
+                    if (hdrRc != 0)
+                    {
+                        return new BackendResult
+                        {
+                            Success = false,
+                            Win32Error = hdrRc,
+                            Message = $"Topology applied, but failed to set HDR on {planned.Display.DisplayLabel}: {hdrMsg}",
+                            Details = details
+                        };
+                    }
+                }
+
+                if (planned.ScalePercent.HasValue)
+                {
+                    var (dpiRc, dpiMsg) = ApplyDpiScale(adapterId, actual.SourceId, planned.ScalePercent.Value);
+                    details.Add(dpiMsg);
+                    if (dpiRc != 0)
+                    {
+                        return new BackendResult
+                        {
+                            Success = false,
+                            Win32Error = dpiRc,
+                            Message = $"Topology applied, but failed to set DPI scale on {planned.Display.DisplayLabel}: {dpiMsg}",
+                            Details = details
+                        };
+                    }
+                }
             }
         }
 
@@ -432,6 +490,106 @@ public sealed class Win32CcdBackend : IDisplayBackend
         req.header.id = sourceId;
 
         return CcdNative.DisplayConfigGetDeviceInfo(ref req) == CcdNative.ERROR_SUCCESS ? req.viewGdiDeviceName : null;
+    }
+
+    private static (bool Supported, bool? Enabled) GetAdvancedColorInfo(CcdNative.LUID adapterId, uint targetId)
+    {
+        var req = new CcdNative.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO();
+        req.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
+        req.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>();
+        req.header.adapterId = adapterId;
+        req.header.id = targetId;
+
+        if (CcdNative.DisplayConfigGetDeviceInfo(ref req) != CcdNative.ERROR_SUCCESS)
+        {
+            return (false, null);
+        }
+
+        bool supported = (req.value & CcdNative.ADV_COLOR_SUPPORTED_MASK) != 0;
+        bool enabled = (req.value & CcdNative.ADV_COLOR_ENABLED_MASK) != 0;
+        return (supported, supported ? enabled : null);
+    }
+
+    private static (int ExitCode, string Message) ApplyHdrState(
+        CcdNative.LUID adapterId,
+        uint targetId,
+        DisplayInfo actual,
+        bool enable)
+    {
+        if (enable && !actual.HdrSupported)
+        {
+            return (CcdNative.ERROR_NOT_SUPPORTED, $"Display '{actual.DisplayLabel}' does not support HDR.");
+        }
+
+        if (actual.HdrEnabled == enable)
+        {
+            return (0, $"HDR already {(enable ? "on" : "off")} on {actual.DisplayLabel}.");
+        }
+
+        var set = new CcdNative.DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE();
+        set.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE;
+        set.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>();
+        set.header.adapterId = adapterId;
+        set.header.id = targetId;
+        set.value = enable ? 1u : 0u;
+
+        int rc = CcdNative.DisplayConfigSetDeviceInfo(ref set);
+        return rc == CcdNative.ERROR_SUCCESS
+            ? (0, $"Set HDR {(enable ? "on" : "off")} on {actual.DisplayLabel} (rc=0).")
+            : (rc, $"Set HDR {(enable ? "on" : "off")} failed: {CcdNative.FormatWin32Error(rc)}");
+    }
+
+    private static int? GetDpiScalePercent(CcdNative.LUID adapterId, uint sourceId)
+    {
+        var req = new CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET();
+        req.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_DPI_SCALE;
+        req.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET>();
+        req.header.adapterId = adapterId;
+        req.header.id = sourceId;
+
+        return CcdNative.DisplayConfigGetDeviceInfo(ref req) == CcdNative.ERROR_SUCCESS
+            ? CcdNative.ResolveDpiPercent(req.minScaleRel, req.curScaleRel)
+            : null;
+    }
+
+    private static (int ExitCode, string Message) ApplyDpiScale(
+        CcdNative.LUID adapterId,
+        uint sourceId,
+        int targetPercent)
+    {
+        var get = new CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET();
+        get.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_DPI_SCALE;
+        get.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET>();
+        get.header.adapterId = adapterId;
+        get.header.id = sourceId;
+
+        int getRc = CcdNative.DisplayConfigGetDeviceInfo(ref get);
+        if (getRc != CcdNative.ERROR_SUCCESS)
+        {
+            return (getRc, $"Failed to query DPI scale range: {CcdNative.FormatWin32Error(getRc)}");
+        }
+
+        if (!CcdNative.TryComputeRelativeDpi(targetPercent, get.minScaleRel, get.maxScaleRel, out int relScale, out string error))
+        {
+            return (CcdNative.ERROR_NOT_SUPPORTED, error);
+        }
+
+        if (get.curScaleRel == relScale)
+        {
+            return (0, $"DPI scale already {targetPercent}%.");
+        }
+
+        var set = new CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_SET();
+        set.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_SET_DPI_SCALE;
+        set.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_SET>();
+        set.header.adapterId = adapterId;
+        set.header.id = sourceId;
+        set.scaleRel = relScale;
+
+        int setRc = CcdNative.DisplayConfigSetDeviceInfo(ref set);
+        return setRc == CcdNative.ERROR_SUCCESS
+            ? (0, $"Set DPI scale to {targetPercent}% (rc=0).")
+            : (setRc, $"Set DPI scale to {targetPercent}% failed: {CcdNative.FormatWin32Error(setRc)}");
     }
 
     private static string GetAdapterName(CcdNative.LUID adapterId)

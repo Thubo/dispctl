@@ -44,10 +44,25 @@ public static class CcdNative
     // Scanline ordering
     public const uint DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE = 1;
 
-    // DisplayConfigGetDeviceInfo packet types
-    public const uint DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1;
-    public const uint DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
-    public const uint DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME = 4;
+    // DisplayConfigGetDeviceInfo / DisplayConfigSetDeviceInfo packet types
+    public const int DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1;
+    public const int DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
+    public const int DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME = 4;
+    public const int DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO = 9;
+    public const int DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE = 10;
+
+    // Undocumented but standard Windows 10/11 CCD DPI scaling packets
+    public const int DISPLAYCONFIG_DEVICE_INFO_GET_DPI_SCALE = -3;
+    public const int DISPLAYCONFIG_DEVICE_INFO_SET_DPI_SCALE = -4;
+
+    // Advanced color (HDR) bit masks
+    public const uint ADV_COLOR_SUPPORTED_MASK = 0x1;
+    public const uint ADV_COLOR_ENABLED_MASK = 0x2;
+
+    /// <summary>
+    /// Standard Windows display scaling percentages ordered by relative CCD index.
+    /// </summary>
+    public static readonly int[] SupportedDpiScales = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
 
     // DEVMODE field flags
     public const uint DM_PELSWIDTH = 0x00080000;
@@ -177,7 +192,7 @@ public static class CcdNative
     [StructLayout(LayoutKind.Sequential)]
     public struct DISPLAYCONFIG_DEVICE_INFO_HEADER
     {
-        public uint type;
+        public int type;
         public uint size;
         public LUID adapterId;
         public uint id;
@@ -212,6 +227,38 @@ public static class CcdNative
         public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
         public string adapterDevicePath;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        public uint value;
+        public uint colorEncoding;
+        public uint bitsPerColorChannel;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        public uint value;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_SOURCE_DPI_SCALE_GET
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        public int minScaleRel;
+        public int curScaleRel;
+        public int maxScaleRel;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_SOURCE_DPI_SCALE_SET
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        public int scaleRel;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -283,6 +330,18 @@ public static class CcdNative
     [DllImport("user32.dll")]
     public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_ADAPTER_NAME requestPacket);
 
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO requestPacket);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DPI_SCALE_GET requestPacket);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigSetDeviceInfo(ref DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE setPacket);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigSetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DPI_SCALE_SET setPacket);
+
     [DllImport("user32.dll", EntryPoint = "EnumDisplaySettingsExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool EnumDisplaySettingsEx(
@@ -330,6 +389,49 @@ public static class CcdNative
         270 => DISPLAYCONFIG_ROTATION_ROTATE270,
         _ => DISPLAYCONFIG_ROTATION_IDENTITY
     };
+
+    public static bool IsValidDpiScale(int percent) =>
+        Array.IndexOf(SupportedDpiScales, percent) >= 0;
+
+    public static int? ResolveDpiPercent(int minScaleRel, int curScaleRel)
+    {
+        int recommendedIndex = -minScaleRel;
+        int currentIndex = recommendedIndex + curScaleRel;
+        return currentIndex >= 0 && currentIndex < SupportedDpiScales.Length
+            ? SupportedDpiScales[currentIndex]
+            : null;
+    }
+
+    public static bool TryComputeRelativeDpi(
+        int targetPercent,
+        int minScaleRel,
+        int maxScaleRel,
+        out int relativeScale,
+        out string error)
+    {
+        int targetIndex = Array.IndexOf(SupportedDpiScales, targetPercent);
+        if (targetIndex < 0)
+        {
+            relativeScale = 0;
+            error = $"Unsupported DPI scale {targetPercent}%.";
+            return false;
+        }
+
+        int recommendedIndex = -minScaleRel;
+        int rel = targetIndex - recommendedIndex;
+        if (rel < minScaleRel || rel > maxScaleRel)
+        {
+            int minIdx = Math.Clamp(recommendedIndex + minScaleRel, 0, SupportedDpiScales.Length - 1);
+            int maxIdx = Math.Clamp(recommendedIndex + maxScaleRel, 0, SupportedDpiScales.Length - 1);
+            relativeScale = 0;
+            error = $"Scale {targetPercent}% is outside this display's supported range ({SupportedDpiScales[minIdx]}%-{SupportedDpiScales[maxIdx]}%).";
+            return false;
+        }
+
+        relativeScale = rel;
+        error = string.Empty;
+        return true;
+    }
 
     public static string FormatWin32Error(int code) => code switch
     {
