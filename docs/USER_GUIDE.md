@@ -166,7 +166,7 @@ All three binaries share the exact same engine, but serve different purposes:
 | --- | --- | --- | --- |
 | `dispctl.exe` | Console CLI | Terminals, PowerShell scripts, CI/automation | Prints structured text (or `--json`) to stdout/stderr with exit codes `0`, `1`, `2`, `3`. |
 | `dispctlw.exe` | Windowless GUI (`WinExe`) | Desktop shortcuts, Taskbar pins, Stream Deck, hotkeys | Runs silently with zero console flash. Logs the last run to `%LOCALAPPDATA%\dispctl\last_run.log` and shows a Windows error dialog **only** if something fails. |
-| `dispctl-tray.exe` | System tray app (`WinExe`) | One-click profile switching from the Windows notification area | Lists saved profiles dynamically with a checkmark on the active match, optional **Confirm Mode (15s auto-revert)**, quick links to `profiles.json` / `last_run.log`, and a per-user **Start with Windows** toggle. Supports `--config <path>`. |
+| `dispctl-tray.exe` | System tray app (`WinExe`) | One-click profile switching from the Windows notification area | Lists saved profiles dynamically with a checkmark on the active match, optional **Confirm Mode (15s auto-revert)**, quick links to `profiles.json` / `last_run.log`, **Save Debug Dump**, **Debug Log Mode**, and a per-user **Start with Windows** toggle. Supports `--config <path>`, `--verbose`, and `--log <path>`. |
 
 ### Using the System Tray Picker
 
@@ -323,6 +323,29 @@ Many monitors report NTSC/fractional timings such as `59.94 Hz` or `119.98 Hz`. 
 ---
 
 ## Troubleshooting & FAQ
+
+### Filing a Bug Report / Debug Dump & Logging
+
+When reporting an issue on GitHub or diagnosing why a monitor/refresh rate/HDR/DPI change failed:
+
+1. **Capture a full diagnostic snapshot** (read-only — never changes your displays):
+   ```powershell
+   dispctl diag --out dispctl-diag.txt
+   ```
+   Pass `--json` for structured output. The report includes your Windows version, runtime, active/detached displays, `profiles.json` summary, raw CCD paths/modes, HDR/DPI query return codes, supported GDI modes, and the tail of `last_run.log`. User profile paths (`%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%`) are automatically masked as `<LOCALAPPDATA>`, `<APPDATA>`, and `<USERPROFILE>` so your username is not exposed.
+
+2. **Reproduce a failing command with verbose trace logging**:
+   ```powershell
+   dispctl apply work --verbose --log debug.log
+   ```
+   - `--verbose` writes detailed `[+ms]` CCD and planning trace lines to **stderr** (stdout stays clean for `--json`).
+   - `--log <path>` appends a timestamped session block (OS, version, args, trace, output, error, exit code, elapsed ms) to `<path>`.
+
+3. **From the System Tray (`dispctl-tray.exe`)**:
+   - Click **Save Debug Dump** to generate `%LOCALAPPDATA%\dispctl\dispctl-diag-<timestamp>.txt` and open it immediately.
+   - Toggle **Debug Log Mode** (or launch with `dispctl-tray.exe --verbose` / `--log <path>`) to append lifecycle events and profile switches to `%LOCALAPPDATA%\dispctl\debug.log`.
+
+`dispctlw.exe` (taskbar/desktop shortcuts) automatically includes the debug trace and elapsed time in `%LOCALAPPDATA%\dispctl\last_run.log` on every run.
 
 ### A taskbar shortcut failed — how do I see what happened?
 `dispctlw.exe` pops up an error dialog and writes the full details to:

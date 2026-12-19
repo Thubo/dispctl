@@ -57,4 +57,5 @@ public sealed record CommandResult
     public required int ExitCode { get; init; }
     public required string Output { get; init; }
     public required string Error { get; init; }
+    public string DebugLog { get; init; } = string.Empty;
 }

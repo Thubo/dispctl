@@ -324,6 +324,94 @@ public sealed class CommandRunnerTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_tempDir, "WorkIcon.lnk")));
     }
 
+    [Fact]
+    public void Diag_TextJsonAndOutFile_WorkCorrectly()
+    {
+        string cfg = Path.Combine(_tempDir, "profiles.json");
+        string outFile = Path.Combine(_tempDir, "report.txt");
+        var backend = new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]);
+        var runner = new CommandRunner(backend);
+
+        Assert.Equal(0, runner.Execute(["save", "my_config", "--config", cfg]).ExitCode);
+
+        var textRes = runner.Execute(["diag", "--config", cfg], localAppDataDir: _tempDir);
+        Assert.Equal(0, textRes.ExitCode);
+        Assert.Contains("=== dispctl Diagnostic Report ===", textRes.Output);
+        Assert.Contains("[Backend Probes]", textRes.Output);
+
+        var jsonRes = runner.Execute(["diag", "--json", "--config", cfg], localAppDataDir: _tempDir);
+        Assert.Equal(0, jsonRes.ExitCode);
+        using var doc = JsonDocument.Parse(jsonRes.Output);
+        Assert.Equal(CommandRunner.Version, doc.RootElement.GetProperty("toolVersion").GetString());
+
+        var outRes = runner.Execute(["diag", "--out", outFile, "--config", cfg], localAppDataDir: _tempDir);
+        Assert.Equal(0, outRes.ExitCode);
+        Assert.True(File.Exists(outFile));
+        Assert.Contains("=== dispctl Diagnostic Report ===", File.ReadAllText(outFile));
+    }
+
+    [Theory]
+    [InlineData("diag", "unexpected")]
+    [InlineData("diag", "--bogus")]
+    [InlineData("diag", "--out")]
+    [InlineData("diag", "--out", "bad\npath.txt")]
+    public void Diag_InvalidArgsOrOutPath_ReturnExit2(params string[] args)
+    {
+        var runner = new CommandRunner(new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]));
+        var res = runner.Execute(args, localAppDataDir: _tempDir);
+        Assert.Equal(2, res.ExitCode);
+        Assert.NotEmpty(res.Error);
+    }
+
+    [Fact]
+    public void GlobalVerbose_PopulatesDebugLogAndPreservesCleanJsonOutput()
+    {
+        var backend = new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]);
+        var runner = new CommandRunner(backend);
+
+        var plainRes = runner.Execute(["--verbose", "list"]);
+        Assert.Equal(0, plainRes.ExitCode);
+        Assert.Contains("MockQueryDisplays", plainRes.DebugLog);
+
+        var jsonRes = runner.Execute(["list", "--json", "--verbose"]);
+        Assert.Equal(0, jsonRes.ExitCode);
+        Assert.Contains("MockQueryDisplays", jsonRes.DebugLog);
+        using var doc = JsonDocument.Parse(jsonRes.Output);
+        Assert.Equal(JsonValueKind.Array, doc.RootElement.ValueKind);
+    }
+
+    [Fact]
+    public void GlobalLog_AppendsTimestampedSessionLog()
+    {
+        string logPath = Path.Combine(_tempDir, "debug.log");
+        var backend = new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]);
+        var runner = new CommandRunner(backend);
+
+        var first = runner.Execute(["list", "--log", logPath]);
+        var second = runner.Execute(["--log=" + logPath, "list", "--json"]);
+
+        Assert.Equal(0, first.ExitCode);
+        Assert.Equal(0, second.ExitCode);
+
+        string contents = File.ReadAllText(logPath);
+        Assert.Equal(2, contents.Split("source=dispctl", StringSplitOptions.None).Length - 1);
+        Assert.Contains("MockQueryDisplays", contents);
+        Assert.Contains("exit=0", contents);
+    }
+
+    [Theory]
+    [InlineData("list", "--log")]
+    [InlineData("list", "--log", "--json")]
+    [InlineData("list", "--log=")]
+    [InlineData("list", "--log", "bad\npath.log")]
+    public void GlobalLog_MissingValueOrControlChars_ReturnsExit2(params string[] args)
+    {
+        var runner = new CommandRunner(new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]));
+        var res = runner.Execute(args);
+        Assert.Equal(2, res.ExitCode);
+        Assert.NotEmpty(res.Error);
+    }
+
     private sealed class StubConfirmationPrompt(bool result) : IConfirmationPrompt
     {
         public List<int> Timeouts { get; } = [];

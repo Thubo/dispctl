@@ -10,6 +10,7 @@ namespace DispCtl.Core.Models;
     AllowTrailingCommas = true)]
 [JsonSerializable(typeof(ProfileConfig))]
 [JsonSerializable(typeof(List<DisplayInfo>))]
+[JsonSerializable(typeof(DiagnosticReport))]
 public sealed partial class DispCtlJsonContext : JsonSerializerContext
 {
 }

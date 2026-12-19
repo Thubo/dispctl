@@ -71,6 +71,7 @@ Run **`dispctl-tray.exe`** (optionally with `--config <path>`) to keep a lightwe
 - Switch between saved profiles (the profile matching your current live layout is checked automatically).
 - Toggle **Confirm Mode (15s auto-revert)** before switching.
 - Open `profiles.json` or `last_run.log` directly.
+- Save a privacy-safe diagnostic dump (**Save Debug Dump**) or toggle persistent **Debug Log Mode**.
 - Toggle **Start with Windows** (per-user `HKCU\...\Run` entry).
 
 ---
@@ -85,8 +86,13 @@ Run **`dispctl-tray.exe`** (optionally with `--config <path>`) to keep a lightwe
 | `dispctl apply <profile> [--dry-run] [--confirm [seconds]] [--force] [--config <path>]` | Validate or apply a saved profile atomically via CCD (optional auto-revert safety timer). |
 | `dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable\|--disable] [--rotation <0\|90\|180\|270>] [--hdr <on\|off>] [--scale <percent>] [--dry-run] [--confirm [seconds]] [--force]` | Apply an ad-hoc change to a single display without editing a profile. |
 | `dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]` | Create a Windows `.lnk` shortcut pointing to `dispctlw.exe`, with an optional custom icon. |
+| `dispctl diag [--out <path>] [--json] [--config <path>]` | Generate a privacy-safe diagnostic report (OS, displays, config, raw CCD paths/modes, HDR/DPI probes, supported GDI modes, and recent log tail). |
 | `dispctl --version` | Print the version. |
 | `dispctl --help` | Print CLI usage. |
+
+Global options supported on any command:
+- `--verbose` — Write detailed CCD/planning trace lines to stderr (keeps stdout clean for `--json`).
+- `--log <path>` — Append a timestamped session log (trace, output, error, exit code, elapsed time) to `<path>`.
 
 ### Exit Codes
 - `0` — Success

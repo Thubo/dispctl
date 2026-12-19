@@ -18,3 +18,12 @@ public interface IDisplayBackend
     /// </summary>
     BackendResult ApplyTopology(IReadOnlyList<PlannedDisplay> activeDisplays, bool dryRun);
 }
+
+/// <summary>
+/// Optional capability interface for backends that expose raw diagnostic snapshots and debug tracing.
+/// </summary>
+public interface IDiagnosticDisplayBackend
+{
+    BackendDiagnostics QueryDiagnostics();
+    Action<string>? DebugSink { get; set; }
+}

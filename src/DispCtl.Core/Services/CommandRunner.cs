@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
 using System.Text;
@@ -24,6 +25,8 @@ public sealed class CommandRunner
     private static readonly HashSet<string> NoValues = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly HashSet<string> ListFlags = new(StringComparer.OrdinalIgnoreCase) { "json" };
+    private static readonly HashSet<string> DiagFlags = new(StringComparer.OrdinalIgnoreCase) { "json" };
+    private static readonly HashSet<string> DiagValues = new(StringComparer.OrdinalIgnoreCase) { "out", "config" };
     private static readonly HashSet<string> ConfigValues = new(StringComparer.OrdinalIgnoreCase) { "config" };
     private static readonly HashSet<string> ApplyFlags = new(StringComparer.OrdinalIgnoreCase) { "dry-run", "force", "confirm" };
     private static readonly HashSet<string> ConfirmOptionalValues = new(StringComparer.OrdinalIgnoreCase) { "confirm" };
@@ -43,16 +46,26 @@ public sealed class CommandRunner
 
     public static string Version { get; } = ReadAssemblyVersion();
 
-    public CommandResult Execute(string[] args, string? baseDir = null, string? appDataDir = null)
+    public CommandResult Execute(
+        string[] args,
+        string? baseDir = null,
+        string? appDataDir = null,
+        bool captureDebug = false,
+        string? localAppDataDir = null)
     {
         ArgumentNullException.ThrowIfNull(args);
 
-        if (args.Length == 0)
+        if (!TryExtractGlobalOptions(args, out string[] filteredArgs, out bool verbose, out string? logPath, out string? globalError))
+        {
+            return UsageError(globalError!);
+        }
+
+        if (filteredArgs.Length == 0)
         {
             return Ok(GetUsage());
         }
 
-        string command = args[0].ToLowerInvariant();
+        string command = filteredArgs[0].ToLowerInvariant();
         if (command is "-h" or "--help" or "help")
         {
             return Ok(GetUsage());
@@ -63,36 +76,91 @@ public sealed class CommandRunner
             return Ok($"dispctl {Version}");
         }
 
-        var rest = args.Skip(1).ToArray();
+        bool traceEnabled = verbose || logPath is not null || captureDebug;
+        var sw = Stopwatch.StartNew();
+        var traceLines = traceEnabled ? new List<string>() : null;
+
+        void AddTrace(string message)
+        {
+            if (traceLines is not null)
+            {
+                traceLines.Add(string.Create(CultureInfo.InvariantCulture, $"[+{sw.ElapsedMilliseconds}ms] {message}"));
+            }
+        }
+
+        var diagBackend = traceEnabled ? _backend as IDiagnosticDisplayBackend : null;
+        if (diagBackend is not null)
+        {
+            diagBackend.DebugSink = AddTrace;
+        }
+
+        var rest = filteredArgs.Skip(1).ToArray();
+        CommandResult result;
         try
         {
-            return command switch
+            AddTrace($"command='{command}' args=[{string.Join(' ', rest)}]");
+            result = command switch
             {
                 "list" => RunList(rest),
                 "profiles" => RunProfiles(rest, baseDir, appDataDir),
                 "save" => RunSave(rest, baseDir, appDataDir),
-                "apply" => RunApply(rest, baseDir, appDataDir),
-                "set" => RunSet(rest, baseDir, appDataDir),
+                "apply" => RunApply(rest, baseDir, appDataDir, AddTrace),
+                "set" => RunSet(rest, baseDir, appDataDir, AddTrace),
                 "shortcut" => RunShortcut(rest, baseDir, appDataDir),
-                _ => UsageError($"Unknown command '{args[0]}'.\n\n{GetUsage()}")
+                "diag" => RunDiag(rest, baseDir, appDataDir, localAppDataDir),
+                _ => UsageError($"Unknown command '{filteredArgs[0]}'.\n\n{GetUsage()}")
             };
         }
         catch (FileNotFoundException ex)
         {
-            return UsageError(ex.Message);
+            result = UsageError(ex.Message);
         }
         catch (InvalidDataException ex)
         {
-            return UsageError(ex.Message);
+            result = UsageError(ex.Message);
         }
         catch (ArgumentException ex)
         {
-            return UsageError(ex.Message);
+            result = UsageError(ex.Message);
         }
         catch (Exception ex)
         {
-            return Fail(ex.Message);
+            result = Fail(ex.Message);
         }
+        finally
+        {
+            if (diagBackend is not null)
+            {
+                diagBackend.DebugSink = null;
+            }
+        }
+
+        sw.Stop();
+        string traceText = traceLines is not null && traceLines.Count > 0
+            ? string.Join(Environment.NewLine, traceLines)
+            : string.Empty;
+
+        if (logPath is not null)
+        {
+            try
+            {
+                DebugLogWriter.AppendSessionLog(
+                    logPath,
+                    "dispctl",
+                    args,
+                    result with { DebugLog = traceText },
+                    sw.ElapsedMilliseconds,
+                    throwOnError: true);
+            }
+            catch (Exception ex)
+            {
+                return Fail($"Failed to write log file '{logPath}': {ex.Message}");
+            }
+        }
+
+        return (verbose || captureDebug) && traceText.Length > 0
+            ? result with { DebugLog = traceText }
+            : result;
     }
 
     private CommandResult RunList(string[] args)
@@ -185,7 +253,7 @@ public sealed class CommandRunner
         return Ok(string.Create(CultureInfo.InvariantCulture, $"Saved profile '{profileName}' ({count} active display(s)) to {configPath}"));
     }
 
-    private CommandResult RunApply(string[] args, string? baseDir, string? appDataDir)
+    private CommandResult RunApply(string[] args, string? baseDir, string? appDataDir, Action<string> trace)
     {
         var opts = ParseArgs(args, ApplyFlags, ConfigValues, maxPositionals: 1, optionalValueFlags: ConfirmOptionalValues);
         string? profileName = opts.Positionals.FirstOrDefault();
@@ -198,14 +266,15 @@ public sealed class CommandRunner
         bool dryRun = opts.HasFlag("dry-run");
         bool force = opts.HasFlag("force");
         string configPath = ProfileStore.ResolveConfigPath(opts.GetValue("config"), baseDir, appDataDir);
+        trace($"config='{configPath}' profile='{profileName}' dryRun={dryRun} force={force} confirm={confirmSeconds?.ToString(CultureInfo.InvariantCulture) ?? "off"}");
         var config = ProfileStore.Load(configPath);
         var displays = _backend.QueryDisplays();
         var plan = ProfilePlanner.BuildProfilePlan(profileName, config, displays, force);
 
-        return ExecutePlan(plan, dryRun, displays, confirmSeconds);
+        return ExecutePlan(plan, dryRun, displays, confirmSeconds, trace);
     }
 
-    private CommandResult RunSet(string[] args, string? baseDir, string? appDataDir)
+    private CommandResult RunSet(string[] args, string? baseDir, string? appDataDir, Action<string> trace)
     {
         var opts = ParseArgs(args, SetFlags, SetValues, maxPositionals: 0, optionalValueFlags: ConfirmOptionalValues);
         string? selector = opts.GetValue("monitor");
@@ -308,6 +377,7 @@ public sealed class CommandRunner
         }
 
         string configPath = ProfileStore.ResolveConfigPath(opts.GetValue("config"), baseDir, appDataDir);
+        trace($"config='{configPath}' monitor='{selector}' dryRun={dryRun} force={force} confirm={confirmSeconds?.ToString(CultureInfo.InvariantCulture) ?? "off"}");
         var config = ProfileStore.LoadIfExists(configPath);
         var displays = _backend.QueryDisplays();
 
@@ -328,7 +398,34 @@ public sealed class CommandRunner
         };
 
         var plan = ProfilePlanner.BuildAdHocPlan(setOptions, config, displays);
-        return ExecutePlan(plan, dryRun, displays, confirmSeconds);
+        return ExecutePlan(plan, dryRun, displays, confirmSeconds, trace);
+    }
+
+    private CommandResult RunDiag(string[] args, string? baseDir, string? appDataDir, string? localAppDataDir)
+    {
+        var opts = ParseArgs(args, DiagFlags, DiagValues, maxPositionals: 0);
+        bool json = opts.HasFlag("json");
+        string? outPath = opts.GetValue("out");
+        if (outPath is not null)
+        {
+            DebugLogWriter.ValidatePath(outPath, "out");
+        }
+
+        string configPath = ProfileStore.ResolveConfigPath(opts.GetValue("config"), baseDir, appDataDir);
+        string localRoot = localAppDataDir ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string recentLogPath = Path.Combine(localRoot, "dispctl", "last_run.log");
+
+        var report = DiagnosticService.BuildReport(_backend, configPath, recentLogPath, localAppData: localRoot, appData: appDataDir);
+        string payload = json ? DiagnosticService.FormatJson(report) : DiagnosticService.FormatText(report);
+
+        if (outPath is not null)
+        {
+            string fullPath = Path.GetFullPath(outPath);
+            DebugLogWriter.WriteAtomicText(fullPath, payload + Environment.NewLine);
+            return Ok($"Wrote diagnostic report to {fullPath}");
+        }
+
+        return Ok(payload);
     }
 
     private CommandResult RunShortcut(string[] args, string? baseDir, string? appDataDir)
@@ -365,8 +462,10 @@ public sealed class CommandRunner
         ApplyPlan plan,
         bool dryRun,
         IReadOnlyList<DisplayInfo> previousDisplays,
-        int? confirmSeconds)
+        int? confirmSeconds,
+        Action<string> trace)
     {
+        trace($"plan='{plan.Description}' active={plan.ActiveDisplays.Count} disabled={plan.DisabledDisplays.Count} warnings={plan.Warnings.Count} blocked={plan.IsBlocked}");
         if (plan.IsBlocked)
         {
             var errSb = new StringBuilder();
@@ -442,6 +541,7 @@ public sealed class CommandRunner
             }
 
             bool keep = _confirmationPrompt.Confirm(confirmSeconds.Value, plan.Description);
+            trace($"confirm prompt result keep={keep}");
             if (keep)
             {
                 sb.AppendLine("  CONFIRM  Changes kept.");
@@ -598,6 +698,69 @@ public sealed class CommandRunner
         public string? GetValue(string name) => values.TryGetValue(name, out var v) ? v : null;
     }
 
+    private static bool TryExtractGlobalOptions(
+        string[] args,
+        out string[] filteredArgs,
+        out bool verbose,
+        out string? logPath,
+        out string? error)
+    {
+        var remaining = new List<string>(args.Length);
+        verbose = false;
+        logPath = null;
+        error = null;
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (string.Equals(arg, "--verbose", StringComparison.OrdinalIgnoreCase))
+            {
+                verbose = true;
+                continue;
+            }
+
+            if (string.Equals(arg, "--log", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    filteredArgs = [];
+                    error = "Option '--log' requires a file path.";
+                    return false;
+                }
+
+                string val = args[++i];
+                if (val.IndexOfAny(ForbiddenControlChars) >= 0 || string.IsNullOrWhiteSpace(val))
+                {
+                    filteredArgs = [];
+                    error = "Option '--log' must be a non-empty path without control characters.";
+                    return false;
+                }
+
+                logPath = val;
+                continue;
+            }
+
+            if (arg.StartsWith("--log=", StringComparison.OrdinalIgnoreCase))
+            {
+                string val = arg[6..];
+                if (val.IndexOfAny(ForbiddenControlChars) >= 0 || string.IsNullOrWhiteSpace(val))
+                {
+                    filteredArgs = [];
+                    error = "Option '--log' must be a non-empty path without control characters.";
+                    return false;
+                }
+
+                logPath = val;
+                continue;
+            }
+
+            remaining.Add(arg);
+        }
+
+        filteredArgs = [.. remaining];
+        return true;
+    }
+
     public static string GetUsage() => """
         dispctl - Native Windows CCD display profile switcher
 
@@ -611,8 +774,13 @@ public sealed class CommandRunner
                       [--hdr <on|off>] [--scale <percent>]
                       [--dry-run] [--confirm [seconds]] [--force] [--config <path>]
           dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]
+          dispctl diag [--out <path>] [--json] [--config <path>]
           dispctl --version
           dispctl --help
+
+        Global options:
+          --verbose        Write detailed diagnostic trace lines to stderr
+          --log <path>     Append a timestamped session log (trace + output + exit code) to <path>
         """;
 
     private static CommandResult Ok(string output) => new() { ExitCode = 0, Output = output, Error = string.Empty };

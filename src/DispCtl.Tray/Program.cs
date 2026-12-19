@@ -1,7 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 using DispCtl.Core.Backend;
 using DispCtl.Core.Interop;
 using DispCtl.Core.Models;
@@ -21,14 +21,12 @@ internal static unsafe class Program
     private const uint MenuIdOpenLog = 2003;
     private const uint MenuIdToggleStartup = 2004;
     private const uint MenuIdExit = 2005;
-
-    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
-    private static readonly string LogPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "dispctl",
-        "last_run.log");
+    private const uint MenuIdSaveDiag = 2006;
+    private const uint MenuIdToggleDebugLog = 2007;
 
     private static string? s_explicitConfigPath;
+    private static string s_debugLogPath = DebugLogWriter.DefaultPersistentDebugLogPath;
+    private static bool s_debugLogMode;
     private static uint s_taskbarCreatedMsg;
     private static IntPtr s_hWnd;
     private static IntPtr s_hIcon;
@@ -39,10 +37,16 @@ internal static unsafe class Program
     [STAThread]
     private static int Main(string[] args)
     {
-        if (!TryParseArgs(args, out s_explicitConfigPath, out bool selfTest, out string? parseError))
+        if (!TryParseArgs(args, out s_explicitConfigPath, out bool selfTest, out bool verbose, out string? logPath, out string? parseError))
         {
             ShowError(parseError ?? "Invalid arguments.");
             return 2;
+        }
+
+        if (verbose || logPath is not null)
+        {
+            s_debugLogMode = true;
+            s_debugLogPath = logPath is not null ? Path.GetFullPath(logPath) : DebugLogWriter.DefaultPersistentDebugLogPath;
         }
 
         Mutex? mutex = null;
@@ -114,6 +118,11 @@ internal static unsafe class Program
                 return 0;
             }
 
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"dispctl-tray v{CommandRunner.Version} started (config='{s_explicitConfigPath ?? "default"}')");
+            }
+
             while (TrayNative.GetMessageW(out var msg, IntPtr.Zero, 0, 0) > 0)
             {
                 TrayNative.TranslateMessage(ref msg);
@@ -162,6 +171,10 @@ internal static unsafe class Program
         if (s_taskbarCreatedMsg != 0 && msg == s_taskbarCreatedMsg)
         {
             AddTrayIcon(hWnd);
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, "TaskbarCreated received; re-added tray icon.");
+            }
             return 0;
         }
 
@@ -247,8 +260,20 @@ internal static unsafe class Program
 
             TrayNative.AppendMenuW(hMenu, TrayNative.MF_STRING, MenuIdOpenConfig, "Open profiles.json");
 
-            uint logFlags = TrayNative.MF_STRING | (File.Exists(LogPath) ? 0 : TrayNative.MF_GRAYED | TrayNative.MF_DISABLED);
+            uint logFlags = TrayNative.MF_STRING | (File.Exists(DebugLogWriter.DefaultLastRunLogPath) ? 0 : TrayNative.MF_GRAYED | TrayNative.MF_DISABLED);
             TrayNative.AppendMenuW(hMenu, logFlags, MenuIdOpenLog, "Open last_run.log");
+
+            TrayNative.AppendMenuW(hMenu, TrayNative.MF_STRING, MenuIdSaveDiag, "Save Debug Dump");
+
+            uint debugFlags = TrayNative.MF_STRING | (s_debugLogMode ? TrayNative.MF_CHECKED : 0);
+            TrayNative.AppendMenuW(hMenu, debugFlags, MenuIdToggleDebugLog, "Debug Log Mode");
+
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(
+                    s_debugLogPath,
+                    $"Menu opened: profiles={profileNames.Count}, active='{activeProfile ?? "-"}'");
+            }
 
             uint startupFlags = TrayNative.MF_STRING;
             try
@@ -318,9 +343,21 @@ internal static unsafe class Program
                 break;
 
             case MenuIdOpenLog:
-                if (File.Exists(LogPath))
+                if (File.Exists(DebugLogWriter.DefaultLastRunLogPath))
                 {
-                    TrayNative.ShellExecuteW(hWnd, "open", LogPath, null, null, TrayNative.SW_SHOWNORMAL);
+                    TrayNative.ShellExecuteW(hWnd, "open", DebugLogWriter.DefaultLastRunLogPath, null, null, TrayNative.SW_SHOWNORMAL);
+                }
+                break;
+
+            case MenuIdSaveDiag:
+                SaveAndOpenDiagnosticDump(hWnd, configPath);
+                break;
+
+            case MenuIdToggleDebugLog:
+                s_debugLogMode = !s_debugLogMode;
+                if (s_debugLogMode)
+                {
+                    DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Debug Log Mode enabled (v{CommandRunner.Version}).");
                 }
                 break;
 
@@ -356,24 +393,64 @@ internal static unsafe class Program
         }
 
         string[] argArray = [.. args];
+        if (s_debugLogMode)
+        {
+            DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Profile selected: '{profileName}' (confirm={s_confirmMode})");
+        }
+
+        var sw = Stopwatch.StartNew();
         try
         {
             var runner = new CommandRunner(new Win32CcdBackend(), new MessageBoxConfirmationPrompt());
-            var result = runner.Execute(argArray);
-            WriteLog(argArray, result.ExitCode, result.Output, result.Error);
+            var result = runner.Execute(argArray, captureDebug: true);
+            sw.Stop();
+            DebugLogWriter.WriteLastRun(DebugLogWriter.DefaultLastRunLogPath, argArray, result, sw.ElapsedMilliseconds);
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendSessionLog(s_debugLogPath, "dispctl-tray", argArray, result, sw.ElapsedMilliseconds, throwOnError: false);
+            }
 
             if (result.ExitCode != 0 && result.ExitCode != CommandRunner.RevertedExitCode)
             {
                 string body = string.IsNullOrWhiteSpace(result.Error)
                     ? $"dispctl exited with code {result.ExitCode}."
                     : result.Error;
-                ShowError($"{body}\n\nLog: {LogPath}");
+                ShowError($"{body}\n\nLog: {DebugLogWriter.DefaultLastRunLogPath}");
             }
         }
         catch (Exception ex)
         {
-            WriteLog(argArray, 1, string.Empty, ex.ToString());
-            ShowError($"{ex.Message}\n\nLog: {LogPath}");
+            sw.Stop();
+            var errorResult = new CommandResult { ExitCode = 1, Output = string.Empty, Error = ex.ToString() };
+            DebugLogWriter.WriteLastRun(DebugLogWriter.DefaultLastRunLogPath, argArray, errorResult, sw.ElapsedMilliseconds);
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendSessionLog(s_debugLogPath, "dispctl-tray", argArray, errorResult, sw.ElapsedMilliseconds, throwOnError: false);
+            }
+            ShowError($"{ex.Message}\n\nLog: {DebugLogWriter.DefaultLastRunLogPath}");
+        }
+    }
+
+    private static void SaveAndOpenDiagnosticDump(IntPtr hWnd, string configPath)
+    {
+        try
+        {
+            var report = DiagnosticService.BuildReport(
+                new Win32CcdBackend(),
+                configPath,
+                DebugLogWriter.DefaultLastRunLogPath);
+            string timestamp = DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+            string dumpPath = Path.Combine(DebugLogWriter.DefaultLogDirectory, $"dispctl-diag-{timestamp}.txt");
+            DebugLogWriter.WriteAtomicText(dumpPath, DiagnosticService.FormatText(report) + Environment.NewLine);
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Saved debug dump to '{dumpPath}'.");
+            }
+            TrayNative.ShellExecuteW(hWnd, "open", dumpPath, null, null, TrayNative.SW_SHOWNORMAL);
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Failed to save debug dump: {ex.Message}");
         }
     }
 
@@ -446,10 +523,18 @@ internal static unsafe class Program
         return TrayNative.LoadIconW(IntPtr.Zero, TrayNative.IDI_APPLICATION);
     }
 
-    private static bool TryParseArgs(string[] args, out string? configPath, out bool selfTest, out string? error)
+    private static bool TryParseArgs(
+        string[] args,
+        out string? configPath,
+        out bool selfTest,
+        out bool verbose,
+        out string? logPath,
+        out string? error)
     {
         configPath = null;
         selfTest = false;
+        verbose = false;
+        logPath = null;
         error = null;
 
         for (int i = 0; i < args.Length; i++)
@@ -458,6 +543,37 @@ internal static unsafe class Program
             if (string.Equals(arg, "--self-test", StringComparison.OrdinalIgnoreCase))
             {
                 selfTest = true;
+                continue;
+            }
+
+            if (string.Equals(arg, "--verbose", StringComparison.OrdinalIgnoreCase))
+            {
+                verbose = true;
+                continue;
+            }
+
+            if (string.Equals(arg, "--log", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                {
+                    error = "Option '--log' requires a file path.";
+                    return false;
+                }
+
+                logPath = args[++i];
+                continue;
+            }
+
+            if (arg.StartsWith("--log=", StringComparison.OrdinalIgnoreCase))
+            {
+                string val = arg[6..];
+                if (string.IsNullOrWhiteSpace(val))
+                {
+                    error = "Option '--log' requires a file path.";
+                    return false;
+                }
+
+                logPath = val;
                 continue;
             }
 
@@ -486,7 +602,7 @@ internal static unsafe class Program
                 continue;
             }
 
-            error = $"Unknown option '{arg}'. Supported options: --config <path>, --self-test";
+            error = $"Unknown option '{arg}'. Supported options: --config <path>, --verbose, --log <path>, --self-test";
             return false;
         }
 
@@ -507,30 +623,6 @@ internal static unsafe class Program
             message,
             "dispctl-tray",
             CcdNative.MB_OK | CcdNative.MB_ICONERROR);
-
-    private static void WriteLog(string[] args, int exitCode, string output, string error)
-    {
-        try
-        {
-            string? dir = Path.GetDirectoryName(LogPath);
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-
-            string timestamp = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture);
-            string text =
-                $"[{timestamp}] args={string.Join(' ', args)} exit={exitCode}{Environment.NewLine}" +
-                (string.IsNullOrEmpty(output) ? string.Empty : $"{output}{Environment.NewLine}") +
-                (string.IsNullOrEmpty(error) ? string.Empty : $"ERROR: {error}{Environment.NewLine}");
-
-            File.WriteAllText(LogPath, text, Utf8NoBom);
-        }
-        catch
-        {
-            // Logging must never crash the tray app.
-        }
-    }
 
     private sealed class MessageBoxConfirmationPrompt : IConfirmationPrompt
     {

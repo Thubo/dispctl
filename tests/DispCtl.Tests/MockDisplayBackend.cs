@@ -3,8 +3,9 @@ using DispCtl.Core.Models;
 
 namespace DispCtl.Tests;
 
-internal sealed class MockDisplayBackend(IReadOnlyList<DisplayInfo> displays) : IDisplayBackend
+internal sealed class MockDisplayBackend(IReadOnlyList<DisplayInfo> displays) : IDisplayBackend, IDiagnosticDisplayBackend
 {
+    public Action<string>? DebugSink { get; set; }
     public List<DisplayInfo> Displays { get; set; } = displays.ToList();
     public List<(IReadOnlyList<PlannedDisplay> Active, bool DryRun)> Calls { get; } = [];
     public BackendResult NextResult { get; set; } = new()
@@ -14,12 +15,81 @@ internal sealed class MockDisplayBackend(IReadOnlyList<DisplayInfo> displays) : 
         Message = "Mock apply succeeded."
     };
 
-    public IReadOnlyList<DisplayInfo> QueryDisplays() => Displays;
+    public IReadOnlyList<DisplayInfo> QueryDisplays()
+    {
+        DebugSink?.Invoke($"MockQueryDisplays returned {Displays.Count} display(s).");
+        return Displays;
+    }
 
     public BackendResult ApplyTopology(IReadOnlyList<PlannedDisplay> activeDisplays, bool dryRun)
     {
+        DebugSink?.Invoke($"MockApplyTopology active={activeDisplays.Count} dryRun={dryRun}");
         Calls.Add((activeDisplays.ToList(), dryRun));
         return NextResult;
+    }
+
+    public BackendDiagnostics QueryDiagnostics()
+    {
+        var rawPaths = Displays.Select((d, i) => new RawCcdPathInfo
+        {
+            Index = i,
+            AdapterLowPart = d.AdapterLowPart,
+            AdapterHighPart = d.AdapterHighPart,
+            SourceId = d.SourceId,
+            TargetId = d.TargetId,
+            Flags = d.IsActive ? 1u : 0u,
+            IsActive = d.IsActive,
+            TargetAvailable = true,
+            SourceModeIdx = d.IsActive ? (uint)i : uint.MaxValue,
+            TargetModeIdx = uint.MaxValue,
+            OutputTechnology = d.OutputTechnology,
+            Rotation = 1,
+            Scaling = 1,
+            RefreshNumerator = d.RefreshNumerator,
+            RefreshDenominator = d.RefreshDenominator,
+            ScanLineOrdering = 1
+        }).ToList();
+
+        var rawModes = Displays.Where(d => d.IsActive).Select((d, i) => new RawCcdModeInfo
+        {
+            Index = i,
+            InfoType = 1,
+            Id = d.SourceId,
+            AdapterLowPart = d.AdapterLowPart,
+            AdapterHighPart = d.AdapterHighPart,
+            Width = d.Width,
+            Height = d.Height,
+            PositionX = d.PositionX,
+            PositionY = d.PositionY,
+            PixelFormat = 4
+        }).ToList();
+
+        var probes = Displays.Select(d => new DisplayProbeInfo
+        {
+            TargetId = d.TargetId,
+            SourceId = d.SourceId,
+            DisplayLabel = d.DisplayLabel,
+            GdiDeviceName = d.GdiDeviceName,
+            IsActive = d.IsActive,
+            HdrQueryRc = 0,
+            HdrRawValue = d.HdrSupported ? (d.HdrEnabled == true ? 3u : 1u) : 0u,
+            HdrBitsPerColorChannel = d.HdrSupported ? 10u : 8u,
+            DpiQueryRc = 0,
+            DpiMinRel = 0,
+            DpiCurRel = 0,
+            DpiMaxRel = 4,
+            ResolvedScalePercent = d.ScalePercent ?? 100,
+            SupportedGdiModes = d.IsActive ? [$"{d.Width}x{d.Height} @ 60, 120 Hz"] : []
+        }).ToList();
+
+        return new BackendDiagnostics
+        {
+            TotalRawPaths = rawPaths.Count,
+            TotalRawModes = rawModes.Count,
+            RawPaths = rawPaths,
+            RawModes = rawModes,
+            Probes = probes
+        };
     }
 
     public static DisplayInfo PrimaryMonitor(

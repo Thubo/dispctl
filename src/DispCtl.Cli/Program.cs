@@ -4,6 +4,11 @@ using DispCtl.Core.Services;
 var runner = new CommandRunner(new Win32CcdBackend());
 var result = runner.Execute(args);
 
+if (!string.IsNullOrEmpty(result.DebugLog))
+{
+    Console.Error.WriteLine(result.DebugLog);
+}
+
 if (!string.IsNullOrEmpty(result.Output))
 {
     Console.WriteLine(result.Output);
