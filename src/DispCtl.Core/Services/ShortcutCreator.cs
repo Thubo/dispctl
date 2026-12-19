@@ -10,12 +10,40 @@ namespace DispCtl.Core.Services;
 public static class ShortcutCreator
 {
     private const string WingetPackagesMarker = @"\Microsoft\WinGet\Packages\";
-    private static readonly char[] ControlChars = ['\0', '\r', '\n'];
     private static readonly char[] InvalidNameChars = Path.GetInvalidFileNameChars();
+
+    /// <summary>
+    /// When running from a WinGet package folder, returns the matching stable WinGet Links shim
+    /// if it exists so shortcuts and startup entries survive <c>winget upgrade</c>.
+    /// </summary>
+    public static string ResolveStableExecutablePath(string exePath, string? wingetLinksDir = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(exePath);
+
+        string full = Path.GetFullPath(exePath);
+        if (full.Contains(WingetPackagesMarker, StringComparison.OrdinalIgnoreCase))
+        {
+            string linksDir = wingetLinksDir ?? Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "Microsoft",
+                "WinGet",
+                "Links");
+
+            string linked = Path.Combine(linksDir, Path.GetFileName(full));
+            if (File.Exists(linked))
+            {
+                return linked;
+            }
+        }
+
+        return full;
+    }
 
     public static string ResolveTargetExecutable(string? exeDir = null, string? wingetLinksDir = null)
     {
         string dir = Path.GetFullPath(exeDir ?? AppContext.BaseDirectory);
+        string launcherPath = Path.Combine(dir, "dispctlw.exe");
+        string cliPath = Path.Combine(dir, "dispctl.exe");
 
         // When installed via WinGet, prefer the stable %LOCALAPPDATA%\Microsoft\WinGet\Links symlink
         // so pinned taskbar shortcuts continue working after `winget upgrade`.
@@ -40,8 +68,6 @@ public static class ShortcutCreator
             }
         }
 
-        string launcherPath = Path.Combine(dir, "dispctlw.exe");
-        string cliPath = Path.Combine(dir, "dispctl.exe");
         return File.Exists(launcherPath) ? launcherPath : cliPath;
     }
 
@@ -52,7 +78,7 @@ public static class ShortcutCreator
     public static (string IconPath, int IconIndex) ParseIconSpec(string iconSpec)
     {
         ArgumentNullException.ThrowIfNull(iconSpec);
-        ValidateNoControlChars(iconSpec, nameof(iconSpec));
+        DebugLogWriter.ValidateNoControlChars(iconSpec, nameof(iconSpec));
 
         string trimmed = iconSpec.Trim();
         if (trimmed.Length == 0)
@@ -102,7 +128,7 @@ public static class ShortcutCreator
         string? exeDir = null,
         string? iconSpec = null)
     {
-        ValidateNoControlChars(profileName, nameof(profileName));
+        DebugLogWriter.ValidateNoControlChars(profileName, nameof(profileName));
         if (string.IsNullOrWhiteSpace(profileName))
         {
             throw new ArgumentException("Profile name cannot be empty.", nameof(profileName));
@@ -161,7 +187,7 @@ public static class ShortcutCreator
     public static string QuoteWin32Argument(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        ValidateNoControlChars(value, nameof(value));
+        DebugLogWriter.ValidateNoControlChars(value, nameof(value));
 
         if (value.Length > 0 && value.IndexOfAny([' ', '\t', '"']) == -1)
         {
@@ -206,7 +232,7 @@ public static class ShortcutCreator
 
     private static void ValidateShortcutFileName(string fileName, string paramName)
     {
-        ValidateNoControlChars(fileName, paramName);
+        DebugLogWriter.ValidateNoControlChars(fileName, paramName);
 
         if (Path.IsPathRooted(fileName) ||
             fileName.Contains('\\') ||
@@ -216,14 +242,6 @@ public static class ShortcutCreator
             fileName.IndexOfAny(InvalidNameChars) >= 0)
         {
             throw new ArgumentException($"Shortcut name '{fileName}' contains invalid filename characters or path segments.", paramName);
-        }
-    }
-
-    private static void ValidateNoControlChars(string value, string paramName)
-    {
-        if (value.IndexOfAny(ControlChars) >= 0)
-        {
-            throw new ArgumentException($"Value for '{paramName}' cannot contain control characters (CR, LF, or NUL).", paramName);
         }
     }
 }

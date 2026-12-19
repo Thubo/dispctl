@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.InteropServices;
 
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
@@ -298,13 +299,13 @@ public static class CcdNative
         public uint dmPanningHeight;
     }
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int GetDisplayConfigBufferSizes(
         uint flags,
         out uint numPathArrayElements,
         out uint numModeInfoArrayElements);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int QueryDisplayConfig(
         uint flags,
         ref uint numPathArrayElements,
@@ -313,7 +314,7 @@ public static class CcdNative
         [Out] DISPLAYCONFIG_MODE_INFO[] modeInfoArray,
         IntPtr currentTopologyId);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int SetDisplayConfig(
         uint numPathArrayElements,
         [In] DISPLAYCONFIG_PATH_INFO[]? pathArray,
@@ -321,25 +322,25 @@ public static class CcdNative
         [In] DISPLAYCONFIG_MODE_INFO[]? modeInfoArray,
         uint flags);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DEVICE_NAME requestPacket);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_TARGET_DEVICE_NAME requestPacket);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_ADAPTER_NAME requestPacket);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO requestPacket);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DPI_SCALE_GET requestPacket);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int DisplayConfigSetDeviceInfo(ref DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE setPacket);
 
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", ExactSpelling = true)]
     public static extern int DisplayConfigSetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DPI_SCALE_SET setPacket);
 
     [DllImport("user32.dll", EntryPoint = "EnumDisplaySettingsExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
@@ -413,7 +414,7 @@ public static class CcdNative
         if (targetIndex < 0)
         {
             relativeScale = 0;
-            error = $"Unsupported DPI scale {targetPercent}%.";
+            error = string.Create(CultureInfo.InvariantCulture, $"Unsupported DPI scale {targetPercent}%.");
             return false;
         }
 
@@ -424,7 +425,9 @@ public static class CcdNative
             int minIdx = Math.Clamp(recommendedIndex + minScaleRel, 0, SupportedDpiScales.Length - 1);
             int maxIdx = Math.Clamp(recommendedIndex + maxScaleRel, 0, SupportedDpiScales.Length - 1);
             relativeScale = 0;
-            error = $"Scale {targetPercent}% is outside this display's supported range ({SupportedDpiScales[minIdx]}%-{SupportedDpiScales[maxIdx]}%).";
+            error = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Scale {targetPercent}% is outside this display's supported range ({SupportedDpiScales[minIdx]}%-{SupportedDpiScales[maxIdx]}%).");
             return false;
         }
 

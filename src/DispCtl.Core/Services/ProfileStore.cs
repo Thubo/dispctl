@@ -73,20 +73,42 @@ public static partial class ProfileStore
             throw new InvalidDataException($"Unsupported profile config version {config.Version} in '{path}'. Expected version {SupportedVersion}.");
         }
 
-        // Guard against null collections in hand-edited JSON and ensure case-insensitive dictionaries.
-        config.Monitors = config.Monitors is null
-            ? new Dictionary<string, MonitorAlias>(StringComparer.OrdinalIgnoreCase)
-            : new Dictionary<string, MonitorAlias>(config.Monitors, StringComparer.OrdinalIgnoreCase);
-
-        config.Profiles = config.Profiles is null
-            ? new Dictionary<string, DisplayProfile>(StringComparer.OrdinalIgnoreCase)
-            : new Dictionary<string, DisplayProfile>(config.Profiles, StringComparer.OrdinalIgnoreCase);
-
-        foreach (var profile in config.Profiles.Values)
+        // Guard against null entries/collections in hand-edited JSON and ensure case-insensitive dictionaries.
+        var monitors = new Dictionary<string, MonitorAlias>(StringComparer.OrdinalIgnoreCase);
+        if (config.Monitors is not null)
         {
-            profile.Unlisted ??= UnlistedBehaviors.Disable;
-            profile.Displays ??= [];
+            foreach (var kv in config.Monitors)
+            {
+                if (kv.Value is null)
+                {
+                    throw new InvalidDataException($"Monitor alias '{kv.Key}' in '{path}' cannot be null.");
+                }
+                monitors[kv.Key] = kv.Value;
+            }
         }
+        config.Monitors = monitors;
+
+        var profiles = new Dictionary<string, DisplayProfile>(StringComparer.OrdinalIgnoreCase);
+        if (config.Profiles is not null)
+        {
+            foreach (var kv in config.Profiles)
+            {
+                if (kv.Value is null)
+                {
+                    throw new InvalidDataException($"Profile '{kv.Key}' in '{path}' cannot be null.");
+                }
+
+                kv.Value.Unlisted ??= UnlistedBehaviors.Disable;
+                kv.Value.Displays ??= [];
+                if (kv.Value.Displays.Any(d => d is null))
+                {
+                    throw new InvalidDataException($"Profile '{kv.Key}' in '{path}' contains a null display entry.");
+                }
+
+                profiles[kv.Key] = kv.Value;
+            }
+        }
+        config.Profiles = profiles;
 
         return config;
     }
@@ -99,34 +121,8 @@ public static partial class ProfileStore
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(config);
 
-        string fullPath = Path.GetFullPath(path);
-        string? dir = Path.GetDirectoryName(fullPath);
-        if (!string.IsNullOrEmpty(dir))
-        {
-            Directory.CreateDirectory(dir);
-        }
-
         string json = JsonSerializer.Serialize(config, DispCtlJsonContext.Default.ProfileConfig) + Environment.NewLine;
-        string tempPath = $"{fullPath}.{Guid.NewGuid():N}.tmp";
-        try
-        {
-            File.WriteAllText(tempPath, json, Utf8NoBom);
-            File.Move(tempPath, fullPath, overwrite: true);
-        }
-        finally
-        {
-            if (File.Exists(tempPath))
-            {
-                try
-                {
-                    File.Delete(tempPath);
-                }
-                catch
-                {
-                    // Best-effort cleanup of temp file.
-                }
-            }
-        }
+        DebugLogWriter.WriteAtomicText(path, json);
     }
 
     /// <summary>

@@ -12,4 +12,10 @@
   <ItemGroup>
     <ProjectReference Include="..\DispCtl.Core\DispCtl.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>DispCtl.Tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
 </Project>

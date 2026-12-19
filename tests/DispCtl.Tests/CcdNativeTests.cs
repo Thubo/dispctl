@@ -16,6 +16,9 @@ public sealed class CcdNativeTests
         Assert.Equal(24, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>());
         Assert.Equal(32, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET>());
         Assert.Equal(24, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_SET>());
+        Assert.Equal(84, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DEVICE_NAME>());
+        Assert.Equal(276, Marshal.SizeOf<CcdNative.DISPLAYCONFIG_ADAPTER_NAME>());
+        Assert.Equal(220, Marshal.SizeOf<CcdNative.DEVMODE>());
     }
 
     [Theory]
@@ -50,6 +53,9 @@ public sealed class CcdNativeTests
 
         Assert.False(CcdNative.TryComputeRelativeDpi(400, -1, 3, out _, out string outOfRangeErr));
         Assert.Contains("outside this display's supported range", outOfRangeErr);
+
+        Assert.False(CcdNative.TryComputeRelativeDpi(111, -1, 3, out _, out string invalidScaleErr));
+        Assert.Contains("Unsupported DPI scale 111%", invalidScaleErr);
     }
 
     [Theory]

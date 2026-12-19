@@ -19,8 +19,6 @@ public sealed class CommandRunner
     public const int DefaultConfirmSeconds = 15;
     public const int MaxConfirmSeconds = 120;
 
-    private static readonly char[] ForbiddenControlChars = ['\0', '\r', '\n'];
-
     private static readonly HashSet<string> NoFlags = new(StringComparer.OrdinalIgnoreCase);
     private static readonly HashSet<string> NoValues = new(StringComparer.OrdinalIgnoreCase);
 
@@ -60,22 +58,7 @@ public sealed class CommandRunner
             return UsageError(globalError!);
         }
 
-        if (filteredArgs.Length == 0)
-        {
-            return Ok(GetUsage());
-        }
-
-        string command = filteredArgs[0].ToLowerInvariant();
-        if (command is "-h" or "--help" or "help")
-        {
-            return Ok(GetUsage());
-        }
-
-        if (command is "-v" or "--version" or "version")
-        {
-            return Ok($"dispctl {Version}");
-        }
-
+        string command = filteredArgs.Length == 0 ? "help" : filteredArgs[0].ToLowerInvariant();
         bool traceEnabled = verbose || logPath is not null || captureDebug;
         var sw = Stopwatch.StartNew();
         var traceLines = traceEnabled ? new List<string>() : null;
@@ -94,13 +77,15 @@ public sealed class CommandRunner
             diagBackend.DebugSink = AddTrace;
         }
 
-        var rest = filteredArgs.Skip(1).ToArray();
+        var rest = filteredArgs.Length > 0 ? filteredArgs.Skip(1).ToArray() : [];
         CommandResult result;
         try
         {
             AddTrace($"command='{command}' args=[{string.Join(' ', rest)}]");
             result = command switch
             {
+                "-h" or "--help" or "help" => Ok(GetUsage()),
+                "-v" or "--version" or "version" => Ok($"dispctl {Version}"),
                 "list" => RunList(rest),
                 "profiles" => RunProfiles(rest, baseDir, appDataDir),
                 "save" => RunSave(rest, baseDir, appDataDir),
@@ -244,7 +229,7 @@ public sealed class CommandRunner
             return UsageError("Usage: dispctl save <profile> [--config <path>]");
         }
 
-        ValidateNoControlChars(profileName, "profile");
+        DebugLogWriter.ValidateNoControlChars(profileName, "profile");
 
         string configPath = ProfileStore.ResolveConfigPath(opts.GetValue("config"), baseDir, appDataDir);
         var displays = _backend.QueryDisplays();
@@ -280,7 +265,7 @@ public sealed class CommandRunner
         string? selector = opts.GetValue("monitor");
         if (string.IsNullOrWhiteSpace(selector))
         {
-            return UsageError("Usage: dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable|--disable] [--rotation <deg>] [--dry-run] [--confirm [seconds]]");
+            return UsageError("Usage: dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable|--disable] [--rotation <deg>] [--hdr <on|off>] [--scale <percent>] [--dry-run] [--confirm [seconds]]");
         }
 
         int? confirmSeconds = ParseConfirmSeconds(opts);
@@ -355,12 +340,17 @@ public sealed class CommandRunner
         string? hdrRaw = opts.GetValue("hdr");
         if (!string.IsNullOrWhiteSpace(hdrRaw))
         {
-            hdr = hdrRaw.Trim().ToLowerInvariant() switch
+            switch (hdrRaw.Trim().ToLowerInvariant())
             {
-                "on" or "true" => true,
-                "off" or "false" => false,
-                _ => throw new ArgumentException($"Invalid HDR value '{hdrRaw}'. Expected 'on' or 'off'.")
-            };
+                case "on" or "true":
+                    hdr = true;
+                    break;
+                case "off" or "false":
+                    hdr = false;
+                    break;
+                default:
+                    return UsageError($"Invalid HDR value '{hdrRaw}'. Expected 'on' or 'off'.");
+            }
         }
 
         int? scalePercent = null;
@@ -437,7 +427,7 @@ public sealed class CommandRunner
             return UsageError("Usage: dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]");
         }
 
-        ValidateNoControlChars(profileName, "profile");
+        DebugLogWriter.ValidateNoControlChars(profileName, "profile");
 
         string? explicitConfig = opts.GetValue("config");
         string resolvedConfig = ProfileStore.ResolveConfigPath(explicitConfig, baseDir, appDataDir);
@@ -667,14 +657,6 @@ public sealed class CommandRunner
         return new ParsedArgs(positionals, flags, values);
     }
 
-    private static void ValidateNoControlChars(string value, string name)
-    {
-        if (value.IndexOfAny(ForbiddenControlChars) >= 0)
-        {
-            throw new ArgumentException($"Value for '{name}' cannot contain control characters (CR, LF, or NUL).");
-        }
-    }
-
     private static string ReadAssemblyVersion()
     {
         var asm = typeof(CommandRunner).Assembly;
@@ -729,7 +711,11 @@ public sealed class CommandRunner
                 }
 
                 string val = args[++i];
-                if (val.IndexOfAny(ForbiddenControlChars) >= 0 || string.IsNullOrWhiteSpace(val))
+                try
+                {
+                    DebugLogWriter.ValidatePath(val, "log");
+                }
+                catch (ArgumentException)
                 {
                     filteredArgs = [];
                     error = "Option '--log' must be a non-empty path without control characters.";
@@ -743,7 +729,11 @@ public sealed class CommandRunner
             if (arg.StartsWith("--log=", StringComparison.OrdinalIgnoreCase))
             {
                 string val = arg[6..];
-                if (val.IndexOfAny(ForbiddenControlChars) >= 0 || string.IsNullOrWhiteSpace(val))
+                try
+                {
+                    DebugLogWriter.ValidatePath(val, "log");
+                }
+                catch (ArgumentException)
                 {
                     filteredArgs = [];
                     error = "Option '--log' must be a non-empty path without control characters.";

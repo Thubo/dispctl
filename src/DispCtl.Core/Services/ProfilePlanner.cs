@@ -261,6 +261,10 @@ public static class ProfilePlanner
         IReadOnlyList<DisplayInfo> currentDisplays,
         HashSet<DisplayTargetKey> activeKeys)
     {
+        var primaryEntry = profile.Displays.FirstOrDefault(e => e.Primary == true);
+        int shiftX = primaryEntry?.X ?? 0;
+        int shiftY = primaryEntry?.Y ?? 0;
+
         var claimed = new HashSet<DisplayTargetKey>();
 
         foreach (var entry in profile.Displays)
@@ -289,6 +293,16 @@ public static class ProfilePlanner
             }
 
             if (entry.Height.HasValue && entry.Height.Value != disp.Height)
+            {
+                return false;
+            }
+
+            if (entry.X.HasValue && (entry.X.Value - shiftX) != disp.PositionX)
+            {
+                return false;
+            }
+
+            if (entry.Y.HasValue && (entry.Y.Value - shiftY) != disp.PositionY)
             {
                 return false;
             }

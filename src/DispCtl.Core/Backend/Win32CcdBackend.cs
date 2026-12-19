@@ -284,6 +284,7 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
         // Post-apply refresh verification: some drivers ignore integer refresh overrides inside
         // SetDisplayConfig when transitioning between modes; polish dynamically via ChangeDisplaySettingsEx(flags=0).
         var afterDisplays = QueryDisplays();
+        bool polishedAny = false;
         foreach (var planned in activeDisplays)
         {
             if (planned.RefreshHz <= 0)
@@ -309,6 +310,7 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
                 continue;
             }
 
+            polishedAny = true;
             var (polishRc, polishMsg) = PolishRefreshRateDynamic(actual.GdiDeviceName, planned.Width, planned.Height, planned.RefreshHz);
             if (DebugSink is not null)
             {
@@ -332,7 +334,7 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
         // Post-apply HDR and DPI scaling (only for explicitly requested targets).
         if (activeDisplays.Any(d => d.Hdr.HasValue || d.ScalePercent.HasValue))
         {
-            var refreshed = QueryDisplays();
+            var refreshed = polishedAny ? QueryDisplays() : afterDisplays;
             foreach (var planned in activeDisplays)
             {
                 var actual = refreshed.FirstOrDefault(d => d.TargetKey == planned.Display.TargetKey);
@@ -455,7 +457,7 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
         uint bestFreq = 0;
         double bestDiff = double.MaxValue;
 
-        for (int modeIdx = 0; ; modeIdx++)
+        for (int modeIdx = 0; modeIdx < MaxEnumeratedGdiModes; modeIdx++)
         {
             var mode = CreateDevMode();
             if (!CcdNative.EnumDisplaySettingsEx(gdiDeviceName, modeIdx, ref mode, 0))
@@ -573,19 +575,8 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
                 ? friendly
                 : (!string.IsNullOrWhiteSpace(gdiName) ? gdiName : $"Target {path.targetInfo.id}");
 
-            var hdrReq = new CcdNative.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO();
-            hdrReq.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
-            hdrReq.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>();
-            hdrReq.header.adapterId = path.targetInfo.adapterId;
-            hdrReq.header.id = path.targetInfo.id;
-            int hdrRc = CcdNative.DisplayConfigGetDeviceInfo(ref hdrReq);
-
-            var dpiReq = new CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET();
-            dpiReq.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_DPI_SCALE;
-            dpiReq.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET>();
-            dpiReq.header.adapterId = path.sourceInfo.adapterId;
-            dpiReq.header.id = path.sourceInfo.id;
-            int dpiRc = CcdNative.DisplayConfigGetDeviceInfo(ref dpiReq);
+            var (hdrRc, hdrReq) = QueryRawAdvancedColor(path.targetInfo.adapterId, path.targetInfo.id);
+            var (dpiRc, dpiReq) = QueryRawDpiScale(path.sourceInfo.adapterId, path.sourceInfo.id);
 
             IReadOnlyList<string> supportedModes = isActive && !string.IsNullOrWhiteSpace(gdiName)
                 ? EnumerateSupportedGdiModes(gdiName)
@@ -743,7 +734,9 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
         return CcdNative.DisplayConfigGetDeviceInfo(ref req) == CcdNative.ERROR_SUCCESS ? req.viewGdiDeviceName : null;
     }
 
-    private static (bool Supported, bool? Enabled) GetAdvancedColorInfo(CcdNative.LUID adapterId, uint targetId)
+    private static (int Rc, CcdNative.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO Packet) QueryRawAdvancedColor(
+        CcdNative.LUID adapterId,
+        uint targetId)
     {
         var req = new CcdNative.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO();
         req.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO;
@@ -751,7 +744,28 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
         req.header.adapterId = adapterId;
         req.header.id = targetId;
 
-        if (CcdNative.DisplayConfigGetDeviceInfo(ref req) != CcdNative.ERROR_SUCCESS)
+        int rc = CcdNative.DisplayConfigGetDeviceInfo(ref req);
+        return (rc, req);
+    }
+
+    private static (int Rc, CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET Packet) QueryRawDpiScale(
+        CcdNative.LUID adapterId,
+        uint sourceId)
+    {
+        var req = new CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET();
+        req.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_DPI_SCALE;
+        req.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET>();
+        req.header.adapterId = adapterId;
+        req.header.id = sourceId;
+
+        int rc = CcdNative.DisplayConfigGetDeviceInfo(ref req);
+        return (rc, req);
+    }
+
+    private static (bool Supported, bool? Enabled) GetAdvancedColorInfo(CcdNative.LUID adapterId, uint targetId)
+    {
+        var (rc, req) = QueryRawAdvancedColor(adapterId, targetId);
+        if (rc != CcdNative.ERROR_SUCCESS)
         {
             return (false, null);
         }
@@ -792,13 +806,8 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
 
     private static int? GetDpiScalePercent(CcdNative.LUID adapterId, uint sourceId)
     {
-        var req = new CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET();
-        req.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_DPI_SCALE;
-        req.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET>();
-        req.header.adapterId = adapterId;
-        req.header.id = sourceId;
-
-        return CcdNative.DisplayConfigGetDeviceInfo(ref req) == CcdNative.ERROR_SUCCESS
+        var (rc, req) = QueryRawDpiScale(adapterId, sourceId);
+        return rc == CcdNative.ERROR_SUCCESS
             ? CcdNative.ResolveDpiPercent(req.minScaleRel, req.curScaleRel)
             : null;
     }
@@ -808,13 +817,7 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
         uint sourceId,
         int targetPercent)
     {
-        var get = new CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET();
-        get.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_DPI_SCALE;
-        get.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_GET>();
-        get.header.adapterId = adapterId;
-        get.header.id = sourceId;
-
-        int getRc = CcdNative.DisplayConfigGetDeviceInfo(ref get);
+        var (getRc, get) = QueryRawDpiScale(adapterId, sourceId);
         if (getRc != CcdNative.ERROR_SUCCESS)
         {
             return (getRc, $"Failed to query DPI scale range: {CcdNative.FormatWin32Error(getRc)}");
@@ -827,7 +830,7 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
 
         if (get.curScaleRel == relScale)
         {
-            return (0, $"DPI scale already {targetPercent}%.");
+            return (0, string.Create(CultureInfo.InvariantCulture, $"DPI scale already {targetPercent}%."));
         }
 
         var set = new CcdNative.DISPLAYCONFIG_SOURCE_DPI_SCALE_SET();
@@ -839,8 +842,8 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
 
         int setRc = CcdNative.DisplayConfigSetDeviceInfo(ref set);
         return setRc == CcdNative.ERROR_SUCCESS
-            ? (0, $"Set DPI scale to {targetPercent}% (rc=0).")
-            : (setRc, $"Set DPI scale to {targetPercent}% failed: {CcdNative.FormatWin32Error(setRc)}");
+            ? (0, string.Create(CultureInfo.InvariantCulture, $"Set DPI scale to {targetPercent}% (rc=0)."))
+            : (setRc, string.Create(CultureInfo.InvariantCulture, $"Set DPI scale to {targetPercent}% failed: {CcdNative.FormatWin32Error(setRc)}"));
     }
 
     private static string GetAdapterName(CcdNative.LUID adapterId)

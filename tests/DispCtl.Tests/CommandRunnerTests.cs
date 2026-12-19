@@ -412,6 +412,51 @@ public sealed class CommandRunnerTests : IDisposable
         Assert.NotEmpty(res.Error);
     }
 
+    [Fact]
+    public void VersionWithLog_WritesSessionLog()
+    {
+        string logPath = Path.Combine(_tempDir, "ver.log");
+        var runner = new CommandRunner(new MockDisplayBackend([]));
+        var res = runner.Execute(["--version", "--log", logPath]);
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Equal($"dispctl {CommandRunner.Version}", res.Output);
+        string log = File.ReadAllText(logPath);
+        Assert.Contains("source=dispctl", log);
+        Assert.Contains($"dispctl {CommandRunner.Version}", log);
+    }
+
+    [Fact]
+    public void DiagJsonVerbose_PreservesCleanJsonStdoutAndCapturesTrace()
+    {
+        string cfg = Path.Combine(_tempDir, "missing.json");
+        var runner = new CommandRunner(new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]));
+        var res = runner.Execute(["diag", "--json", "--verbose", "--config", cfg], localAppDataDir: _tempDir);
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Contains("command='diag'", res.DebugLog);
+        using var doc = JsonDocument.Parse(res.Output);
+        Assert.Equal(JsonValueKind.Object, doc.RootElement.ValueKind);
+    }
+
+    [Fact]
+    public void Set_HdrOffAndPlainScale_AndMissingMonitorUsage()
+    {
+        var primary = MockDisplayBackend.PrimaryMonitor() with { HdrSupported = true, HdrEnabled = true, ScalePercent = 125 };
+        var backend = new MockDisplayBackend([primary]);
+        var runner = new CommandRunner(backend);
+
+        var missingRes = runner.Execute(["set"]);
+        Assert.Equal(2, missingRes.ExitCode);
+        Assert.Contains("--hdr", missingRes.Error);
+        Assert.Contains("--scale", missingRes.Error);
+
+        var setRes = runner.Execute(["set", "--monitor", "ACME", "--hdr", "off", "--scale", "100", "--dry-run", "--config", Path.Combine(_tempDir, "none.json")]);
+        Assert.Equal(0, setRes.ExitCode);
+        Assert.False(backend.Calls[0].Active[0].Hdr);
+        Assert.Equal(100, backend.Calls[0].Active[0].ScalePercent);
+    }
+
     private sealed class StubConfirmationPrompt(bool result) : IConfirmationPrompt
     {
         public List<int> Timeouts { get; } = [];

@@ -29,6 +29,10 @@ public sealed class DiagnosticServiceTests : IDisposable
         Assert.Contains(@"home=<USERPROFILE>\Desktop", sanitized);
         Assert.Contains(@"\\?\DISPLAY#AAA1001#", sanitized);
         Assert.DoesNotContain("ExampleUser", sanitized, StringComparison.OrdinalIgnoreCase);
+
+        string forwardInput = "path=C:/Users/ExampleUser/AppData/Local/dispctl/debug.log";
+        string forwardSanitized = DiagnosticService.SanitizePaths(forwardInput, localAppData, appData, userProfile);
+        Assert.Equal("path=<LOCALAPPDATA>/dispctl/debug.log", forwardSanitized);
     }
 
     [Fact]
@@ -127,6 +131,37 @@ public sealed class DiagnosticServiceTests : IDisposable
         Assert.NotNull(byteCapped);
         Assert.Contains("entry-0200-payload-text-for-tail-check", byteCapped);
         Assert.DoesNotContain("entry-0001-payload-text-for-tail-check", byteCapped);
+
+        string emptyFile = Path.Combine(_tempDir, "empty.log");
+        File.WriteAllText(emptyFile, string.Empty);
+        Assert.Equal(string.Empty, DebugLogWriter.ReadTail(emptyFile));
+    }
+
+    [Fact]
+    public void DebugLogWriter_WriteLastRunAppendAndAtomicText_WorkAndRejectControlChars()
+    {
+        string lastRun = Path.Combine(_tempDir, "last_run.log");
+        string sessionLog = Path.Combine(_tempDir, "session.log");
+        string atomicFile = Path.Combine(_tempDir, "atomic.txt");
+        var result = new CommandResult { ExitCode = 0, Output = "ok", Error = string.Empty, DebugLog = "[+1ms] trace" };
+
+        DebugLogWriter.WriteLastRun(lastRun, ["list"], result, 12);
+        string lastText = File.ReadAllText(lastRun);
+        Assert.Contains("exit=0 elapsed=12ms", lastText);
+        Assert.Contains("[+1ms] trace", lastText);
+
+        DebugLogWriter.AppendSessionLog(sessionLog, "test", ["list"], result, 12);
+        DebugLogWriter.AppendSessionLog(sessionLog, "test", ["diag"], result, 5);
+        string sessionText = File.ReadAllText(sessionLog);
+        Assert.Equal(2, sessionText.Split("source=test", StringSplitOptions.None).Length - 1);
+
+        DebugLogWriter.WriteAtomicText(atomicFile, "hello");
+        Assert.Equal("hello", File.ReadAllText(atomicFile));
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.tmp"));
+
+        Assert.Throws<ArgumentException>(() => DebugLogWriter.ValidatePath("bad\r\npath", "path"));
+        Assert.Throws<ArgumentException>(() => DebugLogWriter.ValidateNoControlChars("bad\0val", "val"));
+        Assert.Throws<ArgumentException>(() => DebugLogWriter.WriteAtomicText("bad\nfile.txt", "x"));
     }
 
     public void Dispose()

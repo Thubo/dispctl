@@ -15,5 +15,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\DispCtl.Core\DispCtl.Core.csproj" />
+    <ProjectReference Include="..\..\src\DispCtl.Tray\DispCtl.Tray.csproj" />
   </ItemGroup>
 </Project>

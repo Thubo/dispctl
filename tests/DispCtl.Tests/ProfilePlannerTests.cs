@@ -491,4 +491,71 @@ public sealed class ProfilePlannerTests
         };
         Assert.Null(ProfilePlanner.FindMatchingProfileName(config, noneActive));
     }
+
+    [Fact]
+    public void FindMatchingProfileName_DistinguishesStackedVsSideBySide_AndNormalizesPrimaryShift()
+    {
+        var config = new ProfileConfig
+        {
+            Monitors = new Dictionary<string, MonitorAlias>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["main"] = new() { Name = "ACME-27Q", Edid = "AAA1:1001" },
+                ["side"] = new() { Name = "BETA-24F", Edid = "BBB2:2002" }
+            },
+            Profiles = new Dictionary<string, DisplayProfile>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["side_by_side"] = new()
+                {
+                    Displays =
+                    [
+                        new() { Monitor = "main", Width = 2560, Height = 1440, RefreshHz = 120, X = 1920, Y = 0, Primary = true },
+                        new() { Monitor = "side", Width = 1920, Height = 1080, RefreshHz = 60, X = 0, Y = 0, Primary = false }
+                    ]
+                },
+                ["stacked"] = new()
+                {
+                    Displays =
+                    [
+                        new() { Monitor = "main", Width = 2560, Height = 1440, RefreshHz = 120, X = 0, Y = 1080, Primary = true },
+                        new() { Monitor = "side", Width = 1920, Height = 1080, RefreshHz = 60, X = 0, Y = 0, Primary = false }
+                    ]
+                }
+            }
+        };
+
+        var sideBySideLive = new[]
+        {
+            MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 120, x: 0, y: 0),
+            MockDisplayBackend.SecondaryMonitor(active: true, primary: false, hz: 60, x: -1920, y: 0)
+        };
+        Assert.Equal("side_by_side", ProfilePlanner.FindMatchingProfileName(config, sideBySideLive));
+
+        var stackedLive = new[]
+        {
+            MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 120, x: 0, y: 0),
+            MockDisplayBackend.SecondaryMonitor(active: true, primary: false, hz: 60, x: 0, y: -1080)
+        };
+        Assert.Equal("stacked", ProfilePlanner.FindMatchingProfileName(config, stackedLive));
+    }
+
+    [Fact]
+    public void FindMatchingProfileName_IgnoresOmittedOptionalFields()
+    {
+        var config = new ProfileConfig
+        {
+            Profiles = new Dictionary<string, DisplayProfile>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["minimal"] = new()
+                {
+                    Displays = [new() { Monitor = "ACME-27Q" }]
+                }
+            }
+        };
+
+        var displays = new[]
+        {
+            MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 120, x: 0, y: 0)
+        };
+        Assert.Equal("minimal", ProfilePlanner.FindMatchingProfileName(config, displays));
+    }
 }

@@ -15,6 +15,7 @@ internal static unsafe class Program
     private const string SingleInstanceMutexName = @"Local\dispctl-tray-single-instance";
     private const uint TrayIconId = 1;
 
+    internal const int MaxTrayProfiles = 500;
     private const uint MenuIdProfileBase = 1000;
     private const uint MenuIdToggleConfirm = 2001;
     private const uint MenuIdOpenConfig = 2002;
@@ -158,34 +159,46 @@ internal static unsafe class Program
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static nint WndProc(IntPtr hWnd, uint msg, nuint wParam, nint lParam)
     {
-        if (msg == TrayNative.WM_TRAYICON)
+        try
         {
-            uint mouseMsg = (uint)(lParam & 0xFFFF);
-            if (mouseMsg is TrayNative.WM_LBUTTONUP or TrayNative.WM_RBUTTONUP)
+            if (msg == TrayNative.WM_TRAYICON)
             {
-                ShowContextMenu(hWnd);
+                uint mouseMsg = (uint)(lParam & 0xFFFF);
+                if (mouseMsg is TrayNative.WM_LBUTTONUP or TrayNative.WM_RBUTTONUP)
+                {
+                    ShowContextMenu(hWnd);
+                }
+                return 0;
             }
-            return 0;
-        }
 
-        if (s_taskbarCreatedMsg != 0 && msg == s_taskbarCreatedMsg)
+            if (s_taskbarCreatedMsg != 0 && msg == s_taskbarCreatedMsg)
+            {
+                AddTrayIcon(hWnd);
+                if (s_debugLogMode)
+                {
+                    DebugLogWriter.AppendTraceLine(s_debugLogPath, "TaskbarCreated received; re-added tray icon.");
+                }
+                return 0;
+            }
+
+            if (msg == TrayNative.WM_DESTROY)
+            {
+                RemoveTrayIcon(hWnd);
+                s_hWnd = IntPtr.Zero;
+                TrayNative.PostQuitMessage(0);
+                return 0;
+            }
+
+            return TrayNative.DefWindowProcW(hWnd, msg, wParam, lParam);
+        }
+        catch (Exception ex)
         {
-            AddTrayIcon(hWnd);
             if (s_debugLogMode)
             {
-                DebugLogWriter.AppendTraceLine(s_debugLogPath, "TaskbarCreated received; re-added tray icon.");
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Unhandled WndProc exception: {ex}");
             }
             return 0;
         }
-
-        if (msg == TrayNative.WM_DESTROY)
-        {
-            RemoveTrayIcon(hWnd);
-            TrayNative.PostQuitMessage(0);
-            return 0;
-        }
-
-        return TrayNative.DefWindowProcW(hWnd, msg, wParam, lParam);
     }
 
     private static void ShowContextMenu(IntPtr hWnd)
@@ -231,7 +244,8 @@ internal static unsafe class Program
                     // Menu should still open even if querying displays fails transiently.
                 }
 
-                for (int i = 0; i < profileNames.Count; i++)
+                int menuCount = Math.Min(profileNames.Count, MaxTrayProfiles);
+                for (int i = 0; i < menuCount; i++)
                 {
                     string name = profileNames[i];
                     uint flags = TrayNative.MF_STRING;
@@ -240,7 +254,7 @@ internal static unsafe class Program
                         flags |= TrayNative.MF_CHECKED;
                     }
 
-                    TrayNative.AppendMenuW(hMenu, flags, MenuIdProfileBase + (uint)i, name);
+                    TrayNative.AppendMenuW(hMenu, flags, MenuIdProfileBase + (uint)i, EscapeMenuText(name));
                 }
             }
             else
@@ -325,7 +339,8 @@ internal static unsafe class Program
 
     private static void HandleMenuCommand(IntPtr hWnd, uint cmd, List<string> profileNames, string configPath)
     {
-        if (cmd >= MenuIdProfileBase && cmd < MenuIdProfileBase + (uint)profileNames.Count)
+        int maxProfileCount = Math.Min(profileNames.Count, MaxTrayProfiles);
+        if (cmd >= MenuIdProfileBase && cmd < MenuIdProfileBase + (uint)maxProfileCount)
         {
             string profileName = profileNames[(int)(cmd - MenuIdProfileBase)];
             ApplyProfile(profileName);
@@ -345,7 +360,7 @@ internal static unsafe class Program
             case MenuIdOpenLog:
                 if (File.Exists(DebugLogWriter.DefaultLastRunLogPath))
                 {
-                    TrayNative.ShellExecuteW(hWnd, "open", DebugLogWriter.DefaultLastRunLogPath, null, null, TrayNative.SW_SHOWNORMAL);
+                    OpenFileSafely(hWnd, DebugLogWriter.DefaultLastRunLogPath);
                 }
                 break;
 
@@ -446,7 +461,7 @@ internal static unsafe class Program
             {
                 DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Saved debug dump to '{dumpPath}'.");
             }
-            TrayNative.ShellExecuteW(hWnd, "open", dumpPath, null, null, TrayNative.SW_SHOWNORMAL);
+            OpenFileSafely(hWnd, dumpPath);
         }
         catch (Exception ex)
         {
@@ -463,11 +478,41 @@ internal static unsafe class Program
                 ProfileStore.Save(configPath, new ProfileConfig());
             }
 
-            TrayNative.ShellExecuteW(hWnd, "open", configPath, null, null, TrayNative.SW_SHOWNORMAL);
+            OpenFileSafely(hWnd, configPath);
         }
         catch (Exception ex)
         {
             ShowError($"Failed to open '{configPath}': {ex.Message}");
+        }
+    }
+
+    internal static string EscapeMenuText(string text) =>
+        text.Replace("&", "&&", StringComparison.Ordinal);
+
+    internal static bool IsSafeDirectShellOpenExtension(string path)
+    {
+        string ext = Path.GetExtension(path);
+        return string.Equals(ext, ".json", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(ext, ".txt", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(ext, ".log", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void OpenFileSafely(IntPtr hWnd, string path)
+    {
+        string fullPath = Path.GetFullPath(path);
+        if (IsSafeDirectShellOpenExtension(fullPath))
+        {
+            TrayNative.ShellExecuteW(hWnd, "open", fullPath, null, null, TrayNative.SW_SHOWNORMAL);
+        }
+        else
+        {
+            TrayNative.ShellExecuteW(
+                hWnd,
+                "open",
+                "notepad.exe",
+                ShortcutCreator.QuoteWin32Argument(fullPath),
+                null,
+                TrayNative.SW_SHOWNORMAL);
         }
     }
 
@@ -484,11 +529,12 @@ internal static unsafe class Program
         };
 
         const string tip = "dispctl - Display Profiles";
-        for (int i = 0; i < tip.Length; i++)
+        int len = Math.Min(tip.Length, 63);
+        for (int i = 0; i < len; i++)
         {
             nid.szTip[i] = tip[i];
         }
-        nid.szTip[tip.Length] = '\0';
+        nid.szTip[len] = '\0';
 
         return TrayNative.Shell_NotifyIconW(TrayNative.NIM_ADD, ref nid);
     }
@@ -523,7 +569,7 @@ internal static unsafe class Program
         return TrayNative.LoadIconW(IntPtr.Zero, TrayNative.IDI_APPLICATION);
     }
 
-    private static bool TryParseArgs(
+    internal static bool TryParseArgs(
         string[] args,
         out string? configPath,
         out bool selfTest,
@@ -554,22 +600,27 @@ internal static unsafe class Program
 
             if (string.Equals(arg, "--log", StringComparison.OrdinalIgnoreCase))
             {
-                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]) || args[i + 1].StartsWith("--", StringComparison.Ordinal))
+                if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 {
                     error = "Option '--log' requires a file path.";
                     return false;
                 }
 
-                logPath = args[++i];
+                string val = args[++i];
+                if (!TryValidatePathArg(val, "log", out error))
+                {
+                    return false;
+                }
+
+                logPath = val;
                 continue;
             }
 
             if (arg.StartsWith("--log=", StringComparison.OrdinalIgnoreCase))
             {
                 string val = arg[6..];
-                if (string.IsNullOrWhiteSpace(val))
+                if (!TryValidatePathArg(val, "log", out error))
                 {
-                    error = "Option '--log' requires a file path.";
                     return false;
                 }
 
@@ -579,22 +630,27 @@ internal static unsafe class Program
 
             if (string.Equals(arg, "--config", StringComparison.OrdinalIgnoreCase))
             {
-                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
+                if (i + 1 >= args.Length || args[i + 1].StartsWith("--", StringComparison.Ordinal))
                 {
                     error = "Option '--config' requires a file path.";
                     return false;
                 }
 
-                configPath = args[++i];
+                string val = args[++i];
+                if (!TryValidatePathArg(val, "config", out error))
+                {
+                    return false;
+                }
+
+                configPath = val;
                 continue;
             }
 
             if (arg.StartsWith("--config=", StringComparison.OrdinalIgnoreCase))
             {
                 string val = arg[9..];
-                if (string.IsNullOrWhiteSpace(val))
+                if (!TryValidatePathArg(val, "config", out error))
                 {
-                    error = "Option '--config' requires a file path.";
                     return false;
                 }
 
@@ -607,6 +663,21 @@ internal static unsafe class Program
         }
 
         return true;
+    }
+
+    private static bool TryValidatePathArg(string value, string name, out string? error)
+    {
+        try
+        {
+            DebugLogWriter.ValidatePath(value, name);
+            error = null;
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            error = $"Option '--{name}' must be a non-empty path without control characters.";
+            return false;
+        }
     }
 
     private static void ShowErrorIfInteractive(bool selfTest, string message)
@@ -623,27 +694,4 @@ internal static unsafe class Program
             message,
             "dispctl-tray",
             CcdNative.MB_OK | CcdNative.MB_ICONERROR);
-
-    private sealed class MessageBoxConfirmationPrompt : IConfirmationPrompt
-    {
-        public bool Confirm(int timeoutSeconds, string description)
-        {
-            uint flags =
-                CcdNative.MB_YESNO |
-                CcdNative.MB_ICONQUESTION |
-                CcdNative.MB_DEFBUTTON2 |
-                CcdNative.MB_SETFOREGROUND |
-                CcdNative.MB_TOPMOST;
-
-            int response = CcdNative.MessageBoxTimeoutW(
-                IntPtr.Zero,
-                $"Keep these display settings?\n\n{description}\n\nReverting automatically in {timeoutSeconds} seconds.",
-                "dispctl - Confirm Display Settings",
-                flags,
-                0,
-                checked((uint)timeoutSeconds * 1000u));
-
-            return response == CcdNative.IDYES;
-        }
-    }
 }

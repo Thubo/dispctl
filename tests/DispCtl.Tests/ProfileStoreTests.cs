@@ -137,6 +137,24 @@ public sealed class ProfileStoreTests : IDisposable
         Assert.Equal(portable, ProfileStore.ResolveConfigPath(null, exeDir, appData));
     }
 
+    [Theory]
+    [InlineData("""{ "version": 1, "monitors": { "m": null } }""")]
+    [InlineData("""{ "version": 1, "profiles": { "p": null } }""")]
+    [InlineData("""{ "version": 1, "profiles": { "p": { "displays": [null] } } }""")]
+    public void Load_NullEntriesInJson_ThrowInvalidDataException(string json)
+    {
+        string path = Path.Combine(_tempDir, $"null-entry-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, json);
+        Assert.Throws<InvalidDataException>(() => ProfileStore.Load(path));
+    }
+
+    [Fact]
+    public void Save_RejectsControlCharsInPath()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            ProfileStore.Save("bad\npath.json", new DispCtl.Core.Models.ProfileConfig()));
+    }
+
     public void Dispose()
     {
         try

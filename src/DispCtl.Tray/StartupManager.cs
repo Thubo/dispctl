@@ -10,7 +10,6 @@ internal static class StartupManager
 {
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "dispctl-tray";
-    private const string WingetPackagesMarker = @"\Microsoft\WinGet\Packages\";
 
     public static bool IsEnabled()
     {
@@ -42,23 +41,6 @@ internal static class StartupManager
     private static string ResolveTrayExecutable()
     {
         string current = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "dispctl-tray.exe");
-        string full = Path.GetFullPath(current);
-
-        // Prefer the stable WinGet Links shim when installed via WinGet so startup survives upgrades.
-        if (full.Contains(WingetPackagesMarker, StringComparison.OrdinalIgnoreCase))
-        {
-            string linkPath = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "Microsoft",
-                "WinGet",
-                "Links",
-                "dispctl-tray.exe");
-            if (File.Exists(linkPath))
-            {
-                return linkPath;
-            }
-        }
-
-        return full;
+        return ShortcutCreator.ResolveStableExecutablePath(current);
     }
 }

@@ -162,4 +162,16 @@ public sealed class MonitorMatcherTests
         Assert.Null(result.Display);
         Assert.Equal("unmatched", result.Tier);
     }
+
+    [Theory]
+    [InlineData("ACME-27Q", "*", true)]
+    [InlineData("ACME-27Q", "***", true)]
+    [InlineData("ACME-27Q", "ACME-27?", true)]
+    [InlineData("ACME-27Q", "ACME-2?", false)]
+    [InlineData("ACME-27Q", "ACME***", true)]
+    [InlineData("ACME-27Q", "BETA*", false)]
+    public void MatchesNamePattern_HandlesWildcardEdgeCases(string value, string pattern, bool expected)
+    {
+        Assert.Equal(expected, MonitorMatcher.MatchesNamePattern(value, pattern));
+    }
 }

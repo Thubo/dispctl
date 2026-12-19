@@ -33,3 +33,11 @@ jobs:
       - name: Verify NativeAOT publish
         shell: pwsh
         run: ./build.ps1 -NativeAot -SkipTests -OutputDir dist-ci
+
+      - name: Smoke-test NativeAOT CLI
+        shell: pwsh
+        run: |
+          ./dist-ci/dispctl.exe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./dist-ci/dispctl.exe --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

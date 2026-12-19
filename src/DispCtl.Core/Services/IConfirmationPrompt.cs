@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Globalization;
+using DispCtl.Core.Interop;
+
 namespace DispCtl.Core.Services;
 
 /// <summary>
@@ -16,13 +20,16 @@ public sealed class ConsoleConfirmationPrompt : IConfirmationPrompt
     public bool Confirm(int timeoutSeconds, string description)
     {
         Console.WriteLine($"Keep these display settings? ({description})");
-        Console.Write($"Press [Y] to keep, [N] to revert now (auto-reverting in {timeoutSeconds}s): ");
+        Console.Write(string.Create(
+            CultureInfo.InvariantCulture,
+            $"Press [Y] to keep, [N] to revert now (auto-reverting in {timeoutSeconds}s): "));
 
-        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+        var timeout = TimeSpan.FromSeconds(timeoutSeconds);
+        var sw = Stopwatch.StartNew();
 
         if (!Console.IsInputRedirected)
         {
-            while (DateTime.UtcNow < deadline)
+            while (sw.Elapsed < timeout)
             {
                 if (Console.KeyAvailable)
                 {
@@ -47,11 +54,10 @@ public sealed class ConsoleConfirmationPrompt : IConfirmationPrompt
             return false;
         }
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
         try
         {
-            var readTask = Task.Run(() => Console.ReadLine(), cts.Token);
-            if (!readTask.Wait(TimeSpan.FromSeconds(timeoutSeconds)))
+            var readTask = Task.Run(() => Console.ReadLine());
+            if (!readTask.Wait(timeout))
             {
                 Console.WriteLine("timed out");
                 return false;
@@ -68,5 +74,35 @@ public sealed class ConsoleConfirmationPrompt : IConfirmationPrompt
             Console.WriteLine("timed out");
             return false;
         }
+    }
+}
+
+/// <summary>
+/// Native timed topmost Windows message box prompt shared by dispctlw.exe and dispctl-tray.exe.
+/// </summary>
+public sealed class MessageBoxConfirmationPrompt : IConfirmationPrompt
+{
+    public bool Confirm(int timeoutSeconds, string description)
+    {
+        uint flags =
+            CcdNative.MB_YESNO |
+            CcdNative.MB_ICONQUESTION |
+            CcdNative.MB_DEFBUTTON2 |
+            CcdNative.MB_SETFOREGROUND |
+            CcdNative.MB_TOPMOST;
+
+        string message = string.Create(
+            CultureInfo.InvariantCulture,
+            $"Keep these display settings?\n\n{description}\n\nReverting automatically in {timeoutSeconds} seconds.");
+
+        int response = CcdNative.MessageBoxTimeoutW(
+            IntPtr.Zero,
+            message,
+            "dispctl - Confirm Display Settings",
+            flags,
+            0,
+            checked((uint)timeoutSeconds * 1000u));
+
+        return response == CcdNative.IDYES;
     }
 }

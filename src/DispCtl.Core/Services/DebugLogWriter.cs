@@ -21,13 +21,19 @@ public static class DebugLogWriter
 
     public static string DefaultPersistentDebugLogPath => Path.Combine(DefaultLogDirectory, "debug.log");
 
+    public static void ValidateNoControlChars(string value, string paramName)
+    {
+        ArgumentNullException.ThrowIfNull(value, paramName);
+        if (value.IndexOfAny(ForbiddenControlChars) >= 0)
+        {
+            throw new ArgumentException($"Value for '{paramName}' cannot contain control characters (CR, LF, or NUL).", paramName);
+        }
+    }
+
     public static void ValidatePath(string path, string paramName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path, paramName);
-        if (path.IndexOfAny(ForbiddenControlChars) >= 0)
-        {
-            throw new ArgumentException($"Path '{paramName}' cannot contain control characters (CR, LF, or NUL).", paramName);
-        }
+        ValidateNoControlChars(path, paramName);
     }
 
     /// <summary>

@@ -298,9 +298,17 @@ public static class DiagnosticService
 
     private static void AddIfPresent(List<(string Prefix, string Token)> list, string? prefix, string token)
     {
-        if (!string.IsNullOrWhiteSpace(prefix))
+        if (string.IsNullOrWhiteSpace(prefix))
         {
-            list.Add((prefix.TrimEnd('\\', '/'), token));
+            return;
+        }
+
+        string backslash = prefix.TrimEnd('\\', '/').Replace('/', '\\');
+        string forward = backslash.Replace('\\', '/');
+        list.Add((backslash, token));
+        if (!string.Equals(forward, backslash, StringComparison.Ordinal))
+        {
+            list.Add((forward, token));
         }
     }
 
