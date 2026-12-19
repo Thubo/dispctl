@@ -36,9 +36,9 @@ Run the included generator script from the repository root:
     -Sha256 <64-char-hex-hash>
 ```
 
-*(It automatically reads `<Version>` from `Directory.Build.props`, or you can pass `-Version 0.1.0` explicitly.)*
+*(It automatically reads `<Version>` from `Directory.Build.props`, or you can pass `-Version 0.2.0` explicitly.)*
 
-This creates the 3 required **WinGet schema 1.9.0** files under `packaging\winget\out\YourGitHubHandle.dispctl\0.1.0\`:
+This creates the 3 required **WinGet schema 1.9.0** files under `packaging\winget\out\YourGitHubHandle.dispctl\0.2.0\`:
 - `YourGitHubHandle.dispctl.yaml` (version manifest)
 - `YourGitHubHandle.dispctl.locale.en-US.yaml` (metadata/description)
 - `YourGitHubHandle.dispctl.installer.yaml` (download URL, SHA256, portable command aliases for `dispctl`, `dispctlw`, and `dispctl-tray`)
@@ -50,14 +50,14 @@ This creates the 3 required **WinGet schema 1.9.0** files under `packaging\winge
 Validate the generated YAML against WinGet's strict schema checker:
 
 ```powershell
-winget validate --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.1.0"
+winget validate --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.2.0"
 ```
 
 *(Optional)* Test installing from your local manifest before opening a PR:
 
 ```powershell
 winget settings --enable LocalManifestFiles
-winget install --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.1.0"
+winget install --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.2.0"
 dispctl list
 winget uninstall YourGitHubHandle.dispctl
 winget settings --disable LocalManifestFiles
@@ -72,9 +72,9 @@ winget settings --disable LocalManifestFiles
    ```text
    manifests/<first-letter-lowercase>/<Publisher>/dispctl/<Version>/
    ```
-   For example, for `Acme.dispctl` version `0.1.0`:
+   For example, for `Acme.dispctl` version `0.2.0`:
    ```text
-   manifests/a/Acme/dispctl/0.1.0/
+   manifests/a/Acme/dispctl/0.2.0/
    ```
 3. Commit, push to your fork, and open a Pull Request against `microsoft/winget-pkgs`.
 4. Microsoft's automated validation bots will test your download URL, hash, install, and uninstall, then merge it (typically within hours to a day).
@@ -110,6 +110,6 @@ jobs:
 
 ---
 
-## Why WinGet Upgrades Don't Break Taskbar Shortcuts
+## Why WinGet Upgrades Don't Break Shortcuts or Startup
 
-When `dispctl` detects that it is running from a WinGet package folder (`...\Microsoft\WinGet\Packages\...`), `dispctl shortcut` automatically points the `.lnk` target at the stable symlink `%LOCALAPPDATA%\Microsoft\WinGet\Links\dispctlw.exe` instead of the versioned package folder. That way, pinned taskbar shortcuts continue working seamlessly after `winget upgrade`.
+When `dispctl` detects that it is running from a WinGet package folder (`...\Microsoft\WinGet\Packages\...`), both `dispctl shortcut` (`dispctlw.exe`) and `dispctl-tray.exe`'s **Start with Windows** toggle automatically point to the stable symlinks under `%LOCALAPPDATA%\Microsoft\WinGet\Links\` instead of the versioned package folder. That way, pinned taskbar shortcuts and startup entries continue working seamlessly after `winget upgrade`.

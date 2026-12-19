@@ -19,7 +19,9 @@
           "refreshHz": 144,
           "x": 0,
           "y": 0,
-          "primary": true
+          "primary": true,
+          "scale": 100,
+          "hdr": false
         },
         {
           "monitor": "secondary",
@@ -28,7 +30,8 @@
           "refreshHz": 60,
           "x": 2560,
           "y": 0,
-          "primary": false
+          "primary": false,
+          "scale": 100
         }
       ]
     },
@@ -42,7 +45,9 @@
           "refreshHz": 144,
           "x": 0,
           "y": 0,
-          "primary": true
+          "primary": true,
+          "scale": 100,
+          "hdr": true
         }
       ]
     }

@@ -1,22 +1,23 @@
 # dispctl
 
-A lightweight, open-source, native **Windows 10/11 CCD display profile switcher** with zero third-party display dependencies.
+Switch Windows 10/11 multi-monitor layouts, refresh rates, HDR, and DPI scaling from the command line, silent taskbar shortcuts, or the system tray. Profiles match monitors by hardware identity, so switching keeps working even when a monitor is detached or Windows renumbers your displays.
 
-Legacy display-switching tools rely on `ChangeDisplaySettingsEx` and `\\.\DISPLAY1` numbering, which breaks when Windows renumbers displays, fights Windows 11's display database, and struggles to wake detached monitors. **`dispctl`** calls Windows's modern **CCD (Connecting and Configuring Displays)** API directly (`QueryDisplayConfig`, `DisplayConfigGetDeviceInfo`, `SetDisplayConfig`) so you can:
+- **Hardware-aware matching** — Matches monitors by `devicePath`, EDID, friendly name, or GDI fallback, even across identical dual monitors.
+- **One-command snapshots** — Arrange your screens in Windows Display Settings, then save them with `dispctl save my_config`.
+- **Atomic switching** — Restore resolution, refresh rate, position, primary display, rotation, HDR, and DPI scaling together (`dispctl apply my_config`).
+- **Built-in safety nets** — Preview changes with `--dry-run`, or auto-revert if you do not confirm within a timer using `--confirm`.
+- **Silent shortcuts & system tray** — Pin zero-flash `.lnk` shortcuts (`dispctlw.exe`) with custom icons, or switch from the notification area (`dispctl-tray.exe`).
+- **Easy diagnostics** — Generate privacy-safe bug reports with `dispctl diag` and trace logs with `--verbose --log <path>`.
 
-- **Identify monitors by hardware identity** (`devicePath`, EDID, friendly name) — even when detached or renumbered.
-- **Snapshot your current arrangement** into readable JSON (`dispctl save work`).
-- **Restore multi-monitor topology, resolution, refresh rate, position, primary display, and rotation** atomically (`dispctl apply work`).
-- **Validate changes safely** with `--dry-run` (calls `SetDisplayConfig(SDC_VALIDATE)` without touching your screens) or `--confirm` auto-revert.
-- **Control per-monitor HDR and DPI scaling** alongside topology, resolution, and refresh rate.
-- **Generate silent taskbar/desktop shortcuts** (`dispctl shortcut work`) powered by `dispctlw.exe` (zero console flash; native popup only on error).
-- **Switch profiles from the system tray** with `dispctl-tray.exe` (native Win32 tray menu with active-profile checkmark, optional confirm mode, and Windows startup toggle).
+> **Why CCD?** Legacy display switchers rely on `ChangeDisplaySettingsEx` and `\\.\DISPLAY1` numbering, which breaks when Windows renumbers screens and struggles to wake detached monitors. `dispctl` talks directly to Windows's native **CCD (Connecting and Configuring Displays)** API (`QueryDisplayConfig`, `DisplayConfigGetDeviceInfo`, `SetDisplayConfig`) with zero third-party display dependencies.
 
-See the **[User Guide](docs/USER_GUIDE.md)** for full walkthroughs, recipes, `profiles.json` reference, and troubleshooting.
+For step-by-step walkthroughs, recipes, and full `profiles.json` documentation, see the **[User Guide](docs/USER_GUIDE.md)**.
 
 ---
 
 ## Installation
+
+Requires **Windows 10 or Windows 11 (64-bit / x64)**. Release builds are standalone NativeAOT executables — **no .NET install required**.
 
 ### Option 1: WinGet *(once published to `winget-pkgs`)*
 
@@ -28,9 +29,9 @@ winget install <Publisher>.dispctl
 
 ### Option 2: GitHub Releases (portable `.zip`)
 
-1. Download the latest `dispctl-v*-win-x64.zip` from **Releases** (self-contained — no .NET install required).
-2. Extract it to a permanent folder, e.g. `%LOCALAPPDATA%\dispctl\bin`.
-3. *(Optional)* Add that folder to your User `PATH`:
+1. Download the latest `dispctl-v*-win-x64.zip` from **Releases**.
+2. Extract it to a permanent folder so shortcuts do not break — for example, `%LOCALAPPDATA%\dispctl\bin`.
+3. *(Optional)* Add that folder to your User `PATH`, then **open a new terminal window**:
    ```powershell
    $installDir = "$env:LOCALAPPDATA\dispctl\bin"
    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -38,7 +39,8 @@ winget install <Publisher>.dispctl
        [Environment]::SetEnvironmentVariable('Path', "$userPath;$installDir", 'User')
    }
    ```
-   *(Prebuilt binaries are unsigned, so Windows SmartScreen may show a prompt on first launch — click **More info → Run anyway**, or build from source below.)*
+
+*(Prebuilt binaries are currently unsigned, so Windows SmartScreen may prompt on first run — click **More info → Run anyway**, or build from source below.)*
 
 ---
 
@@ -51,28 +53,23 @@ dispctl list
 # 2. Arrange your monitors in Windows Display Settings, then snapshot them
 dispctl save my_config
 
-# 3. Preview the exact CCD plan (safe, read-only)
+# 3. Preview the exact plan without changing your screens
 dispctl apply my_config --dry-run
 
-# 4. Apply a saved profile atomically
+# 4. Apply a saved profile atomically (add --confirm for auto-revert safety)
 dispctl apply my_config
 
-# 5. Create a silent desktop shortcut (can be pinned to the taskbar)
+# 5. Create a silent desktop shortcut you can pin to the taskbar
 dispctl shortcut my_config --name "My Config"
 ```
 
-### Taskbar Shortcuts (`dispctlw.exe`)
+### Included Executables
 
-Shortcuts created by `dispctl shortcut` target the companion windowless launcher **`dispctlw.exe`** so switching displays never flashes a console window. Errors open a native popup and write details to `%LOCALAPPDATA%\dispctl\last_run.log`.
-
-### System Tray Quick-Picker (`dispctl-tray.exe`)
-
-Run **`dispctl-tray.exe`** (optionally with `--config <path>`) to keep a lightweight native Win32 icon in your notification area. Left- or right-click it to:
-- Switch between saved profiles (the profile matching your current live layout is checked automatically).
-- Toggle **Confirm Mode (15s auto-revert)** before switching.
-- Open `profiles.json` or `last_run.log` directly.
-- Save a privacy-safe diagnostic dump (**Save Debug Dump**) or toggle persistent **Debug Log Mode**.
-- Toggle **Start with Windows** (per-user `HKCU\...\Run` entry).
+| Binary | Purpose |
+| --- | --- |
+| `dispctl.exe` | Console CLI for terminals, PowerShell scripts, and automation (`--json`, exit codes `0`–`3`). |
+| `dispctlw.exe` | Windowless launcher used by desktop/taskbar shortcuts (no console flash; native popup only on error; logs to `%LOCALAPPDATA%\dispctl\last_run.log`). |
+| `dispctl-tray.exe` | Lightweight system tray quick-picker with active-profile checkmark, **Confirm Mode (15s auto-revert)**, **Save Debug Dump**, **Debug Log Mode**, and **Start with Windows**. |
 
 ---
 
@@ -80,18 +77,18 @@ Run **`dispctl-tray.exe`** (optionally with `--config <path>`) to keep a lightwe
 
 | Command | Description |
 | --- | --- |
-| `dispctl list [--json]` | List all available physical & virtual displays (active and detached). |
+| `dispctl list [--json]` | List all available physical and virtual displays (active and detached). |
 | `dispctl profiles [--config <path>]` | List profiles defined in the active `profiles.json`. |
-| `dispctl save <profile> [--config <path>]` | Snapshot the current active display layout into `profiles.json`. |
+| `dispctl save <profile> [--config <path>]` | Snapshot the current active display layout (including HDR and DPI scaling) into `profiles.json`. |
 | `dispctl apply <profile> [--dry-run] [--confirm [seconds]] [--force] [--config <path>]` | Validate or apply a saved profile atomically via CCD (optional auto-revert safety timer). |
-| `dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable\|--disable] [--rotation <0\|90\|180\|270>] [--hdr <on\|off>] [--scale <percent>] [--dry-run] [--confirm [seconds]] [--force]` | Apply an ad-hoc change to a single display without editing a profile. |
+| `dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable\|--disable] [--rotation <0\|90\|180\|270>] [--hdr <on\|off>] [--scale <percent>] [--dry-run] [--confirm [seconds]] [--force] [--config <path>]` | Apply an ad-hoc change to a single display without editing a profile. |
 | `dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]` | Create a Windows `.lnk` shortcut pointing to `dispctlw.exe`, with an optional custom icon. |
 | `dispctl diag [--out <path>] [--json] [--config <path>]` | Generate a privacy-safe diagnostic report (OS, displays, config, raw CCD paths/modes, HDR/DPI probes, supported GDI modes, and recent log tail). |
 | `dispctl --version` | Print the version. |
 | `dispctl --help` | Print CLI usage. |
 
 Global options supported on any command:
-- `--verbose` — Write detailed CCD/planning trace lines to stderr (keeps stdout clean for `--json`).
+- `--verbose` — Write detailed CCD and planning trace lines to **stderr** (keeps stdout clean for `--json`).
 - `--log <path>` — Append a timestamped session log (trace, output, error, exit code, elapsed time) to `<path>`.
 
 ### Exit Codes
@@ -104,9 +101,9 @@ Global options supported on any command:
 
 ## Configuration (`profiles.json`)
 
-`dispctl` checks for your profile file in this order:
+`dispctl` resolves your profile file in this order:
 1. Explicit `--config <path>`
-2. `./profiles.json` next to `dispctl.exe` (portable mode)
+2. `./profiles.json` next to the executable (portable mode)
 3. `%APPDATA%\dispctl\profiles.json` (default)
 
 See [`examples/profiles.example.json`](examples/profiles.example.json) for a starter config.
@@ -123,6 +120,22 @@ See [`examples/profiles.example.json`](examples/profiles.example.json) for a sta
 
 ---
 
+## Troubleshooting & Bug Reports
+
+If a switch fails or behaves unexpectedly, capture a read-only diagnostic dump and a verbose trace log:
+
+```powershell
+# Save a diagnostic report (user profile paths are masked as <USERPROFILE>, <APPDATA>, <LOCALAPPDATA>)
+dispctl diag --out dispctl-diag.txt
+
+# Reproduce a command with detailed trace logging
+dispctl apply my_config --verbose --log debug.log
+```
+
+You can also click **Save Debug Dump** or toggle **Debug Log Mode** inside `dispctl-tray.exe`. See the **[User Guide](docs/USER_GUIDE.md#troubleshooting--faq)** for common error codes and solutions.
+
+---
+
 ## Building from Source
 
 Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows:
@@ -134,8 +147,14 @@ Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on W
 # Trimmed self-contained single-file exes (no runtime or C++ Build Tools required)
 .\build.ps1 -SelfContained
 
-# NativeAOT native binaries (tiny ~2-4 MB, requires VS C++ Build Tools; used by GitHub Releases)
+# NativeAOT native binaries (requires VS C++ Build Tools; used by GitHub Releases)
 .\build.ps1 -NativeAot
+```
+
+If PowerShell blocks local scripts on your machine, invoke the build script with:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
 Run tests directly:

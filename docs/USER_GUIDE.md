@@ -8,7 +8,7 @@ A practical, step-by-step guide to installing, configuring, and using **dispctl*
 
 - [Requirements & Installation](#requirements--installation)
 - [Step-by-Step Walkthrough](#step-by-step-walkthrough)
-- [`dispctl.exe`, `dispctlw.exe`, and `dispctl-tray.exe`](#dispctlexe-dispctlwexe-and-dispctl-trayexe)
+- [Comparing the Three Executables](#comparing-the-three-executables)
 - [Common Recipes](#common-recipes)
 - [`profiles.json` Reference](#profilesjson-reference)
 - [Troubleshooting & FAQ](#troubleshooting--faq)
@@ -20,7 +20,7 @@ A practical, step-by-step guide to installing, configuring, and using **dispctl*
 
 ### Requirements
 - **Windows 10 or Windows 11 (64-bit / x64)**
-- **No .NET install required** when using the self-contained `.zip` from GitHub Releases. *(If you build from source without `-SelfContained`, the .NET 8 Runtime is required.)*
+- **No .NET install required** when using the standalone **NativeAOT** `.zip` from GitHub Releases. *(If you build from source without `-SelfContained` or `-NativeAot`, the .NET 8 Runtime is required.)*
 
 ### Installing with WinGet *(once published)*
 
@@ -28,7 +28,7 @@ A practical, step-by-step guide to installing, configuring, and using **dispctl*
 winget install <Publisher>.dispctl
 ```
 
-WinGet automatically adds `dispctl`, `dispctlw`, and `dispctl-tray` to your `PATH`, handles clean upgrades (`winget upgrade`), and keeps taskbar shortcuts created by `dispctl shortcut` working across upgrades.
+WinGet automatically adds `dispctl`, `dispctlw`, and `dispctl-tray` to your `PATH`, handles clean upgrades (`winget upgrade`), and keeps taskbar shortcuts and tray startup entries working across upgrades.
 
 ### Installing from GitHub Releases (portable `.zip`)
 
@@ -61,13 +61,13 @@ If you want `dispctl` to keep everything inside one folder (for example on a USB
 
 ### Windows SmartScreen Notice
 
-Prebuilt release binaries are currently unsigned. The first time you run `dispctl.exe` or `dispctlw.exe` downloaded from the internet, Windows may show a blue *"Windows protected your PC"* SmartScreen prompt. Click **More info → Run anyway**, or build the binaries yourself from source using `.\build.ps1`.
+Prebuilt release binaries are currently unsigned. The first time you run `dispctl.exe`, `dispctlw.exe`, or `dispctl-tray.exe` downloaded from the internet, Windows may show a blue *"Windows protected your PC"* SmartScreen prompt. Click **More info → Run anyway**, or build the binaries yourself from source using `.\build.ps1`.
 
 ---
 
 ## Step-by-Step Walkthrough
 
-You don't need to edit any JSON files to get started.
+You do not need to edit any JSON files to get started.
 
 ### 1. Check your detected displays
 
@@ -81,31 +81,31 @@ dispctl list
 ACME-27Q (active, primary)
   GDI   : \\.\DISPLAY1
   EDID  : AAA1:1001
-  Mode  : 2560x1440 @ 143.98 Hz  pos=(0,0)  rot=0deg
+  Mode  : 2560x1440 @ 143.98 Hz  pos=(0,0)  rot=0deg  scale=100%  hdr=off
   Path  : \\?\DISPLAY#AAA1001#0&00000000&0&UID101#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
 BETA-24F (active)
   GDI   : \\.\DISPLAY2
   EDID  : BBB2:2002
-  Mode  : 1920x1080 @ 59.94 Hz  pos=(2560,0)  rot=0deg
+  Mode  : 1920x1080 @ 59.94 Hz  pos=(2560,0)  rot=0deg  scale=100%
   Path  : \\?\DISPLAY#BBB2002#0&00000000&0&UID102#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}
 ```
 
 ### 2. Snapshot your first layout
 
-Arrange your screens however you like in **Windows Settings → System → Display** (resolution, refresh rate, primary monitor, stacking/side-by-side layout), then run:
+Arrange your screens however you like in **Windows Settings → System → Display** (resolution, refresh rate, primary monitor, stacking/side-by-side layout, HDR, and DPI scaling), then run:
 
 ```powershell
-dispctl save work
+dispctl save my_config
 ```
 
-This creates (or updates) `%APPDATA%\dispctl\profiles.json` with your active monitors, their hardware IDs, and their exact layout.
+This creates (or updates) `%APPDATA%\dispctl\profiles.json` with your active monitors, their hardware IDs, exact positions, HDR state (when supported), and DPI scaling percentage.
 
 ### 3. Snapshot a second layout
 
-Switch Windows Display Settings to your other layout (for example, disabling your secondary monitor and setting your gaming monitor to 120 Hz), then run:
+Switch Windows Display Settings to your other layout (for example, disabling your secondary monitor and keeping only your primary screen active), then run:
 
 ```powershell
-dispctl save gaming
+dispctl save single_monitor
 ```
 
 You can inspect all saved profiles anytime with:
@@ -114,68 +114,70 @@ You can inspect all saved profiles anytime with:
 dispctl profiles
 ```
 
-### 4. Preview safely with `--dry-run`, then switch
+### 4. Preview safely with `--dry-run` and `--confirm`, then switch
 
 `--dry-run` asks Windows CCD to validate the requested layout (`SDC_VALIDATE`) **without changing anything on your screens**:
 
 ```powershell
-dispctl apply work --dry-run
+dispctl apply my_config --dry-run
 ```
 
 If validation succeeds, switch for real:
 
 ```powershell
-dispctl apply work
-dispctl apply gaming
+dispctl apply my_config
+dispctl apply single_monitor
 ```
+
+When testing a new refresh rate, resolution, or HDR setting, add `--confirm` (default **15 seconds**, or pass `1`–`120` seconds):
+
+```powershell
+dispctl apply single_monitor --confirm 15
+```
+
+- In **`dispctl.exe`**, press **`Y`** / **`Enter`** to keep or **`N`** / **`Esc`** to revert immediately.
+- In **`dispctlw.exe`** and **`dispctl-tray.exe`**, a topmost timed confirmation dialog asks whether to keep the changes.
+- If you do nothing (or decline), `dispctl` automatically rolls back to your previous active display configuration and exits with code **`3`**.
 
 ### 5. Create silent shortcuts for your Desktop or Taskbar
 
 ```powershell
-dispctl shortcut work --name "Work Mode"
-dispctl shortcut gaming --name "Gaming Mode" --icon "C:\Icons\gaming.ico"
+dispctl shortcut my_config --name "My Config"
+dispctl shortcut single_monitor --name "Single Monitor" --icon "C:\Icons\monitor.ico"
 ```
 
-You can pass either a `.ico` file path or a Windows resource DLL with an index (e.g. `--icon "%SystemRoot%\System32\imageres.dll,109"` or `--icon shell32.dll,15`) so pinned taskbar icons are visually distinct.
+This places `.lnk` files on your Desktop pointing to `dispctlw.exe` (no console window flash). You can pass either a `.ico` file path or a Windows resource DLL with an index (e.g. `--icon "%SystemRoot%\System32\imageres.dll,109"` or `--icon shell32.dll,15`) so pinned taskbar icons are visually distinct.
 
-### Safety Net: Auto-Revert with `--confirm`
-
-Pass `--confirm` (default 15 seconds) or `--confirm 10` (1–120 seconds) when testing a risky profile or refresh rate:
-
-```powershell
-dispctl apply gaming --confirm 15
-```
-
-- In `dispctl.exe`, press **`Y`** / **`Enter`** to keep or **`N`** / **`Esc`** to revert immediately.
-- In `dispctlw.exe` (shortcuts), a topmost timed dialog asks whether to keep the changes.
-- If you do nothing (or decline), `dispctl` automatically rolls back to your previous active display configuration and exits with code `3`.
-
-This places `.lnk` files on your Desktop pointing to `dispctlw.exe` (no console window flash). To pin one to your taskbar:
+To pin a shortcut to your taskbar:
 
 1. Right-click the `.lnk` file on your Desktop.
 2. Click **Show more options** (Windows 11) → **Pin to taskbar**.
 3. You can delete the Desktop copy afterward if you prefer — Windows keeps its own pinned copy.
 
+### 6. Or use the System Tray Quick-Picker
+
+Run `dispctl-tray.exe` (or `dispctl-tray.exe --config "C:\Configs\my-displays.json"`) to switch profiles straight from the Windows notification area without creating shortcuts. See [Using the System Tray Picker](#using-the-system-tray-picker) below for details.
+
 ---
 
-## `dispctl.exe`, `dispctlw.exe`, and `dispctl-tray.exe`
+## Comparing the Three Executables
 
-All three binaries share the exact same engine, but serve different purposes:
+All three binaries share the exact same engine, but serve different workflows:
 
 | Binary | Type | Use Case | Output / Errors |
 | --- | --- | --- | --- |
-| `dispctl.exe` | Console CLI | Terminals, PowerShell scripts, CI/automation | Prints structured text (or `--json`) to stdout/stderr with exit codes `0`, `1`, `2`, `3`. |
-| `dispctlw.exe` | Windowless GUI (`WinExe`) | Desktop shortcuts, Taskbar pins, Stream Deck, hotkeys | Runs silently with zero console flash. Logs the last run to `%LOCALAPPDATA%\dispctl\last_run.log` and shows a Windows error dialog **only** if something fails. |
-| `dispctl-tray.exe` | System tray app (`WinExe`) | One-click profile switching from the Windows notification area | Lists saved profiles dynamically with a checkmark on the active match, optional **Confirm Mode (15s auto-revert)**, quick links to `profiles.json` / `last_run.log`, **Save Debug Dump**, **Debug Log Mode**, and a per-user **Start with Windows** toggle. Supports `--config <path>`, `--verbose`, and `--log <path>`. |
+| `dispctl.exe` | Console CLI | Terminals, PowerShell scripts, CI/automation | Prints structured text (or `--json`) to stdout and debug traces (`--verbose`) to stderr. Exit codes `0`–`3`. |
+| `dispctlw.exe` | Windowless GUI (`WinExe`) | Desktop shortcuts, Taskbar pins, Stream Deck, hotkeys | Runs silently with zero console flash. Logs every run (including debug trace and elapsed ms) to `%LOCALAPPDATA%\dispctl\last_run.log` and shows a popup **only** if something fails. |
+| `dispctl-tray.exe` | System tray app (`WinExe`) | One-click profile switching from the notification area | Lists saved profiles dynamically with a checkmark on the active match, optional **Confirm Mode (15s auto-revert)**, quick links to `profiles.json` / `last_run.log`, **Save Debug Dump**, **Debug Log Mode**, and a per-user **Start with Windows** toggle. Supports `--config <path>`, `--verbose`, and `--log <path>`. |
 
 ### Using the System Tray Picker
 
-1. Run `dispctl-tray.exe` (or `dispctl-tray.exe --config "C:\Configs\my-displays.json"`).
+1. Run `dispctl-tray.exe` (optionally with `--config "C:\Configs\my-displays.json"`).
 2. Left- or right-click the monitor icon in the Windows notification area.
 3. Click any saved profile to switch immediately (enable **Confirm Mode** first if you want a 15-second auto-revert safety prompt).
 4. Check **Start with Windows** to register a per-user entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` — no administrator rights required. Uncheck it anytime to remove the entry.
 
-`dispctl-tray.exe` is single-instance (launching it twice won't duplicate icons) and automatically restores its tray icon if Windows Explorer restarts.
+`dispctl-tray.exe` is single-instance (launching it twice won't duplicate icons) and automatically restores its tray icon if Windows Explorer restarts. For safety, **Open profiles.json**, **Open last_run.log**, and **Save Debug Dump** only open `.json`, `.txt`, and `.log` files with Windows's default shell handler; any other file extension is opened safely in Notepad.
 
 ---
 
@@ -207,7 +209,7 @@ dispctl set --monitor "ACME-27Q" --hdr on --scale 125%
 dispctl set --monitor "ACME-27Q" --hdr off --scale 100%
 ```
 
-Add `--dry-run` to any `set` command to validate before applying. Both `--option value` and `--option=value` syntax are supported.
+Add `--dry-run` to validate before applying, or `--confirm 15` for automatic rollback if you do not confirm. Both `--option value` and `--option=value` syntax are supported.
 
 ### Keeping vs. disabling unlisted monitors
 
@@ -218,14 +220,14 @@ Each profile has an `"unlisted"` setting in `profiles.json`:
 
 ### Scripting & automation (`--json` and exit codes)
 
-Parse live display info cleanly in PowerShell:
+Parse live display info cleanly in both Windows PowerShell 5.1 and PowerShell 7+:
 
 ```powershell
-$displays = dispctl list --json | ConvertFrom-Json
-$displays | Where-Object isActive | Format-Table friendlyName, width, height, refreshHz, isPrimary
+$displays = dispctl list --json | Out-String | ConvertFrom-Json
+$displays | Where-Object isActive | Format-Table friendlyName, width, height, refreshHz, isPrimary, scalePercent, hdrEnabled
 ```
 
-Exit codes returned by both `dispctl.exe` and `dispctlw.exe`:
+Exit codes returned by `dispctl.exe` and `dispctlw.exe`:
 - `0` — Success
 - `1` — Runtime / Win32 display driver error
 - `2` — Invalid arguments, unknown flag, missing profile, or blocked zero-display plan
@@ -234,10 +236,10 @@ Exit codes returned by both `dispctl.exe` and `dispctlw.exe`:
 ### Keyboard shortcuts & Stream Deck
 
 - **Windows hotkey:** Right-click any shortcut created by `dispctl shortcut` → **Properties** → click **Shortcut key** → press a combo like `Ctrl+Alt+1` → **OK**.
-- **Stream Deck / AutoHotkey:** Point the action directly at `dispctlw.exe` with arguments such as `apply gaming` (zero console flash).
+- **Stream Deck / AutoHotkey:** Point the action directly at `dispctlw.exe` with arguments such as `apply my_config` (zero console flash).
 - **Custom output folder or config:**
   ```powershell
-  dispctl shortcut gaming --out "C:\Shortcuts" --name "Gaming 120Hz" --config "C:\Configs\my-displays.json"
+  dispctl shortcut my_config --out "C:\Shortcuts" --name "My Config" --config "C:\Configs\my-displays.json"
   ```
 
 ---
@@ -249,32 +251,30 @@ Exit codes returned by both `dispctl.exe` and `dispctlw.exe`:
 `dispctl` resolves `profiles.json` in this exact order:
 
 1. Explicit `--config <path>` argument
-2. `./profiles.json` in the same directory as `dispctl.exe` *(portable mode)*
+2. `./profiles.json` in the same directory as the executable *(portable mode)*
 3. `%APPDATA%\dispctl\profiles.json` *(default)*
 
 ### Example file
+
+See [`examples/profiles.example.json`](../examples/profiles.example.json) for the full starter file:
 
 ```json
 {
   "version": 1,
   "monitors": {
     "main": {
-      "name": "ACME-27Q",
-      "edid": "AAA1:1001",
-      "devicePath": "\\\\?\\DISPLAY#AAA1001#..."
+      "name": "Example Primary Monitor"
     },
-    "side": {
-      "name": "BETA-24F",
-      "edid": "BBB2:2002",
-      "devicePath": "\\\\?\\DISPLAY#BBB2002#..."
+    "secondary": {
+      "name": "Example Secondary Monitor"
     }
   },
   "profiles": {
     "my_config": {
       "unlisted": "disable",
       "displays": [
-        { "monitor": "main", "width": 2560, "height": 1440, "refreshHz": 144, "x": 0,    "y": 0, "primary": true },
-        { "monitor": "side", "width": 1920, "height": 1080, "refreshHz": 60,  "x": 2560, "y": 0, "primary": false }
+        { "monitor": "main",      "width": 2560, "height": 1440, "refreshHz": 144, "x": 0,    "y": 0, "primary": true,  "scale": 100, "hdr": false },
+        { "monitor": "secondary", "width": 1920, "height": 1080, "refreshHz": 60,  "x": 2560, "y": 0, "primary": false, "scale": 100 }
       ]
     }
   }
@@ -326,33 +326,27 @@ Many monitors report NTSC/fractional timings such as `59.94 Hz` or `119.98 Hz`. 
 
 ### Filing a Bug Report / Debug Dump & Logging
 
-When reporting an issue on GitHub or diagnosing why a monitor/refresh rate/HDR/DPI change failed:
+When reporting an issue on GitHub or diagnosing why a monitor, refresh rate, HDR, or DPI change failed:
 
-1. **Capture a full diagnostic snapshot** (read-only — never changes your displays):
+1. **Check the last silent launcher/tray run**:
+   `dispctlw.exe` and `dispctl-tray.exe` automatically write the last execution result (including full debug trace and elapsed time) to:
+   ```text
+   %LOCALAPPDATA%\dispctl\last_run.log
+   ```
+2. **Capture a full diagnostic snapshot** (read-only — never changes your displays):
    ```powershell
    dispctl diag --out dispctl-diag.txt
    ```
    Pass `--json` for structured output. The report includes your Windows version, runtime, active/detached displays, `profiles.json` summary, raw CCD paths/modes, HDR/DPI query return codes, supported GDI modes, and the tail of `last_run.log`. User profile paths (`%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%`) are automatically masked as `<LOCALAPPDATA>`, `<APPDATA>`, and `<USERPROFILE>` so your username is not exposed.
-
-2. **Reproduce a failing command with verbose trace logging**:
+3. **Reproduce a failing command with verbose trace logging**:
    ```powershell
-   dispctl apply work --verbose --log debug.log
+   dispctl apply my_config --verbose --log debug.log
    ```
-   - `--verbose` writes detailed `[+ms]` CCD and planning trace lines to **stderr** (stdout stays clean for `--json`).
+   - `--verbose` writes `[+ms]` CCD and planning trace lines to **stderr** (stdout stays clean for `--json`).
    - `--log <path>` appends a timestamped session block (OS, version, args, trace, output, error, exit code, elapsed ms) to `<path>`.
-
-3. **From the System Tray (`dispctl-tray.exe`)**:
+4. **From the System Tray (`dispctl-tray.exe`)**:
    - Click **Save Debug Dump** to generate `%LOCALAPPDATA%\dispctl\dispctl-diag-<timestamp>.txt` and open it immediately.
    - Toggle **Debug Log Mode** (or launch with `dispctl-tray.exe --verbose` / `--log <path>`) to append lifecycle events and profile switches to `%LOCALAPPDATA%\dispctl\debug.log`.
-
-`dispctlw.exe` (taskbar/desktop shortcuts) automatically includes the debug trace and elapsed time in `%LOCALAPPDATA%\dispctl\last_run.log` on every run.
-
-### A taskbar shortcut failed — how do I see what happened?
-`dispctlw.exe` pops up an error dialog and writes the full details to:
-```text
-%LOCALAPPDATA%\dispctl\last_run.log
-```
-You can also reproduce it in a terminal using `dispctl apply <profile> --dry-run`.
 
 ### A monitor wasn't matched or says "skipped"
 - Make sure the monitor is physically connected and powered on.
@@ -379,9 +373,9 @@ When you pin a `.lnk` file to the Windows taskbar, Windows makes a copy of it. I
 
 ## Uninstalling
 
-1. Delete your install folder (e.g. `%LOCALAPPDATA%\dispctl\bin`).
-2. Delete your profiles and log folder if you don't want to keep them:
+1. If `dispctl-tray.exe` is running, open its tray menu, uncheck **Start with Windows**, and click **Exit** so the executable is not locked.
+2. Uninstall with WinGet (`winget uninstall <Publisher>.dispctl`), **or** delete your portable install folder (e.g. `%LOCALAPPDATA%\dispctl\bin`).
+3. *(Optional)* Delete your saved profiles and logs:
    - `%APPDATA%\dispctl` *(contains `profiles.json`)*
-   - `%LOCALAPPDATA%\dispctl` *(contains `last_run.log`)*
-3. If you added `%LOCALAPPDATA%\dispctl\bin` to your User `PATH`, remove that entry in **Edit environment variables for your account**.
-4. Unpin any `dispctl` shortcuts from your Taskbar, delete any `.lnk` files from your Desktop, and (if enabled) uncheck **Start with Windows** in `dispctl-tray.exe` before deleting the folder.
+   - `%LOCALAPPDATA%\dispctl` *(contains `last_run.log`, `debug.log`, and `dispctl-diag-*.txt`)*
+4. If you added `%LOCALAPPDATA%\dispctl\bin` to your User `PATH`, remove that entry in **Edit environment variables for your account**, and unpin/delete any `dispctl` shortcuts from your Taskbar and Desktop.
