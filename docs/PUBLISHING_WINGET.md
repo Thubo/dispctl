@@ -1,0 +1,115 @@
+# Publishing `dispctl` to WinGet
+
+This guide walks through submitting `dispctl` to Microsoft's official Windows Package Manager repository (`microsoft/winget-pkgs`) so anyone can install it with:
+
+```powershell
+winget install <YourGitHubHandle>.dispctl
+```
+
+No `.msi` or `Setup.exe` is required — `dispctl` ships as a **true single-file portable `.zip`** containing `dispctl.exe` and `dispctlw.exe`, which WinGet extracts and exposes on `PATH` automatically via symlinks in `%LOCALAPPDATA%\Microsoft\WinGet\Links\`.
+
+---
+
+## 1. Publish a GitHub Release First
+
+WinGet downloads the release zip directly from GitHub Releases.
+
+1. Push your repo to GitHub (`main` branch).
+2. Tag and push a release version matching `<Version>` in `Directory.Build.props`:
+   ```powershell
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+3. Wait for [`.github/workflows/release.yml`](../.github/workflows/release.yml) to finish. It builds true single-file self-contained `dispctl.exe` and `dispctlw.exe`, runs all unit tests, packages `dispctl-v0.1.0-win-x64.zip`, and attaches the matching `.sha256` file to the GitHub Release.
+4. Copy the 64-character hex hash from `dispctl-v0.1.0-win-x64.zip.sha256`.
+
+---
+
+## 2. Generate the WinGet Manifests
+
+Run the included generator script from the repository root:
+
+```powershell
+.\packaging\winget\New-WingetManifest.ps1 `
+    -Publisher YourGitHubHandle `
+    -GitHubRepo yourgithubhandle/dispctl `
+    -Sha256 <64-char-hex-hash>
+```
+
+*(It automatically reads `<Version>` from `Directory.Build.props`, or you can pass `-Version 0.1.0` explicitly.)*
+
+This creates the 3 required **WinGet schema 1.9.0** files under `packaging\winget\out\YourGitHubHandle.dispctl\0.1.0\`:
+- `YourGitHubHandle.dispctl.yaml` (version manifest)
+- `YourGitHubHandle.dispctl.locale.en-US.yaml` (metadata/description)
+- `YourGitHubHandle.dispctl.installer.yaml` (download URL, SHA256, portable command aliases for `dispctl` and `dispctlw`)
+
+---
+
+## 3. Validate & Test Locally
+
+Validate the generated YAML against WinGet's strict schema checker:
+
+```powershell
+winget validate --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.1.0"
+```
+
+*(Optional)* Test installing from your local manifest before opening a PR:
+
+```powershell
+winget settings --enable LocalManifestFiles
+winget install --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.1.0"
+dispctl list
+winget uninstall YourGitHubHandle.dispctl
+winget settings --disable LocalManifestFiles
+```
+
+---
+
+## 4. Submit to `microsoft/winget-pkgs`
+
+1. Fork [`microsoft/winget-pkgs`](https://github.com/microsoft/winget-pkgs) on GitHub.
+2. Copy the generated folder into your fork at:
+   ```text
+   manifests/<first-letter-lowercase>/<Publisher>/dispctl/<Version>/
+   ```
+   For example, for `Acme.dispctl` version `0.1.0`:
+   ```text
+   manifests/a/Acme/dispctl/0.1.0/
+   ```
+3. Commit, push to your fork, and open a Pull Request against `microsoft/winget-pkgs`.
+4. Microsoft's automated validation bots will test your download URL, hash, install, and uninstall, then merge it (typically within hours to a day).
+
+> **Tip:** Once you have your first version merged, you can also use Microsoft's official `wingetcreate` CLI (`winget install Microsoft.WingetCreate`) to submit updates interactively.
+
+---
+
+## 5. Optional: Automate Future Releases
+
+Once your first PR is merged into `microsoft/winget-pkgs`, you can automate every future version bump by adding `.github/workflows/winget-releaser.yml`:
+
+1. Create a **classic** GitHub Personal Access Token (PAT) with `public_repo` scope.
+2. Add it to your repository secrets as `WINGET_TOKEN`.
+3. Save this workflow:
+
+```yaml
+name: Publish to WinGet
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  winget:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: 'YourGitHubHandle.dispctl'
+          token: ${{ secrets.WINGET_TOKEN }}
+```
+
+---
+
+## Why WinGet Upgrades Don't Break Taskbar Shortcuts
+
+When `dispctl` detects that it is running from a WinGet package folder (`...\Microsoft\WinGet\Packages\...`), `dispctl shortcut` automatically points the `.lnk` target at the stable symlink `%LOCALAPPDATA%\Microsoft\WinGet\Links\dispctlw.exe` instead of the versioned package folder. That way, pinned taskbar shortcuts continue working seamlessly after `winget upgrade`.

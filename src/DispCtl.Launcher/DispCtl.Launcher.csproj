@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>dispctlw</AssemblyName>
+    <Product>dispctl</Product>
+    <Description>Windowless shortcut launcher for dispctl</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DispCtl.Core\DispCtl.Core.csproj" />
+  </ItemGroup>
+</Project>

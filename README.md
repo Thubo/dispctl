@@ -1,0 +1,131 @@
+# dispctl
+
+A lightweight, open-source, native **Windows 10/11 CCD display profile switcher** with zero third-party display dependencies.
+
+Legacy display-switching tools rely on `ChangeDisplaySettingsEx` and `\\.\DISPLAY1` numbering, which breaks when Windows renumbers displays, fights Windows 11's display database, and struggles to wake detached monitors. **`dispctl`** calls Windows's modern **CCD (Connecting and Configuring Displays)** API directly (`QueryDisplayConfig`, `DisplayConfigGetDeviceInfo`, `SetDisplayConfig`) so you can:
+
+- **Identify monitors by hardware identity** (`devicePath`, EDID, friendly name) — even when detached or renumbered.
+- **Snapshot your current arrangement** into readable JSON (`dispctl save work`).
+- **Restore multi-monitor topology, resolution, refresh rate, position, primary display, and rotation** atomically (`dispctl apply work`).
+- **Validate changes safely** with `--dry-run` (calls `SetDisplayConfig(SDC_VALIDATE)` without touching your screens).
+- **Generate silent taskbar/desktop shortcuts** (`dispctl shortcut work`) powered by `dispctlw.exe` (zero console flash; native popup only on error).
+
+See the **[User Guide](docs/USER_GUIDE.md)** for full walkthroughs, recipes, `profiles.json` reference, and troubleshooting.
+
+---
+
+## Installation
+
+### Option 1: WinGet *(once published to `winget-pkgs`)*
+
+```powershell
+winget install <Publisher>.dispctl
+```
+
+*(Maintainers: see [Publishing to WinGet](docs/PUBLISHING_WINGET.md) for manifest generation and submission steps.)*
+
+### Option 2: GitHub Releases (portable `.zip`)
+
+1. Download the latest `dispctl-v*-win-x64.zip` from **Releases** (self-contained — no .NET install required).
+2. Extract it to a permanent folder, e.g. `%LOCALAPPDATA%\dispctl\bin`.
+3. *(Optional)* Add that folder to your User `PATH`:
+   ```powershell
+   $installDir = "$env:LOCALAPPDATA\dispctl\bin"
+   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+   if ($userPath -notlike "*$installDir*") {
+       [Environment]::SetEnvironmentVariable('Path', "$userPath;$installDir", 'User')
+   }
+   ```
+   *(Prebuilt binaries are unsigned, so Windows SmartScreen may show a prompt on first launch — click **More info → Run anyway**, or build from source below.)*
+
+---
+
+## Quick Start
+
+```powershell
+# 1. Inspect connected and detached displays
+dispctl list
+
+# 2. Arrange your monitors in Windows Display Settings, then snapshot them
+dispctl save my_config
+
+# 3. Preview the exact CCD plan (safe, read-only)
+dispctl apply my_config --dry-run
+
+# 4. Apply a saved profile atomically
+dispctl apply my_config
+
+# 5. Create a silent desktop shortcut (can be pinned to the taskbar)
+dispctl shortcut my_config --name "My Config"
+```
+
+### Taskbar Shortcuts (`dispctlw.exe`)
+
+Shortcuts created by `dispctl shortcut` target the companion windowless launcher **`dispctlw.exe`** so switching displays never flashes a console window. Errors open a native popup and write details to `%LOCALAPPDATA%\dispctl\last_run.log`.
+
+---
+
+## Commands
+
+| Command | Description |
+| --- | --- |
+| `dispctl list [--json]` | List all available physical & virtual displays (active and detached). |
+| `dispctl profiles [--config <path>]` | List profiles defined in the active `profiles.json`. |
+| `dispctl save <profile> [--config <path>]` | Snapshot the current active display layout into `profiles.json`. |
+| `dispctl apply <profile> [--dry-run] [--force] [--config <path>]` | Validate or apply a saved profile atomically via CCD. |
+| `dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable\|--disable] [--rotation <0\|90\|180\|270>] [--dry-run] [--force]` | Apply an ad-hoc change to a single display without editing a profile. |
+| `dispctl shortcut <profile> [--out <dir>] [--name <title>] [--config <path>]` | Create a Windows `.lnk` shortcut pointing to `dispctlw.exe`. |
+| `dispctl --version` | Print the version. |
+| `dispctl --help` | Print CLI usage. |
+
+### Exit Codes
+- `0` — Success
+- `1` — Runtime / Win32 API failure
+- `2` — Invalid arguments, missing profile, or blocked zero-display plan
+
+---
+
+## Configuration (`profiles.json`)
+
+`dispctl` checks for your profile file in this order:
+1. Explicit `--config <path>`
+2. `./profiles.json` next to `dispctl.exe` (portable mode)
+3. `%APPDATA%\dispctl\profiles.json` (default)
+
+See [`examples/profiles.example.json`](examples/profiles.example.json) for a starter config.
+
+### Monitor Matching Priority
+1. `devicePath` — Exact Windows device path (disambiguates identical dual monitors on different ports)
+2. `edid` — Manufacturer + product hex ID (e.g. `ABCD:1234`), preferring `connectorInstance` if specified
+3. `name` — Case-insensitive wildcard (`*`, `?`) or substring match against friendly monitor name
+4. `gdiDevice` — Exact GDI name fallback (e.g. `\\.\DISPLAY1`)
+
+### Unlisted Displays
+- `"unlisted": "disable"` *(default)* — Cleanly detaches any active monitor (or virtual display driver) not listed in the profile.
+- `"unlisted": "keep"` — Leaves unlisted active displays enabled where they are.
+
+---
+
+## Building from Source
+
+Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows:
+
+```powershell
+# Framework-dependent single-file exes (fast, small, requires .NET 8 runtime)
+.\build.ps1
+
+# Fully self-contained standalone exes (no runtime required, used for GitHub Releases)
+.\build.ps1 -SelfContained
+```
+
+Run tests directly:
+
+```powershell
+dotnet test dispctl.sln --configuration Release
+```
+
+---
+
+## License
+
+[MIT](LICENSE)

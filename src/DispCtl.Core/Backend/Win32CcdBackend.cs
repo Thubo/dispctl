@@ -1,0 +1,448 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using DispCtl.Core.Interop;
+using DispCtl.Core.Models;
+
+namespace DispCtl.Core.Backend;
+
+/// <summary>
+/// Native Windows 10/11 display backend using the CCD (QueryDisplayConfig / SetDisplayConfig) API,
+/// with dynamic ChangeDisplaySettingsEx post-apply refresh-rate verification when needed.
+/// </summary>
+public sealed class Win32CcdBackend : IDisplayBackend
+{
+    public IReadOnlyList<DisplayInfo> QueryDisplays()
+    {
+        var (paths, modes) = QueryAllPaths();
+        var preferredPaths = SelectPreferredPaths(paths);
+        var results = new List<DisplayInfo>(preferredPaths.Count);
+
+        foreach (var path in preferredPaths.Values)
+        {
+            bool isActive = (path.flags & CcdNative.DISPLAYCONFIG_PATH_ACTIVE) != 0;
+            var targetName = GetTargetDeviceName(path.targetInfo.adapterId, path.targetInfo.id);
+            var sourceName = GetSourceDeviceName(path.sourceInfo.adapterId, path.sourceInfo.id);
+            var adapterName = GetAdapterName(path.targetInfo.adapterId);
+
+            uint width = 0, height = 0;
+            int posX = 0, posY = 0;
+            bool isPrimary = false;
+            uint refreshNum = path.targetInfo.refreshRate.Numerator;
+            uint refreshDen = path.targetInfo.refreshRate.Denominator;
+
+            if (isActive)
+            {
+                uint srcIdx = path.sourceInfo.modeInfoIdx;
+                if (srcIdx != CcdNative.DISPLAYCONFIG_PATH_MODE_IDX_INVALID &&
+                    srcIdx < modes.Length &&
+                    modes[srcIdx].infoType == CcdNative.DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE)
+                {
+                    var sm = modes[srcIdx].sourceMode;
+                    width = sm.width;
+                    height = sm.height;
+                    posX = sm.position.x;
+                    posY = sm.position.y;
+                    isPrimary = posX == 0 && posY == 0;
+                }
+
+                if (refreshDen == 0)
+                {
+                    uint tgtIdx = path.targetInfo.modeInfoIdx;
+                    if (tgtIdx != CcdNative.DISPLAYCONFIG_PATH_MODE_IDX_INVALID &&
+                        tgtIdx < modes.Length &&
+                        modes[tgtIdx].infoType == CcdNative.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET)
+                    {
+                        var vSync = modes[tgtIdx].targetMode.targetVideoSignalInfo.vSyncFreq;
+                        refreshNum = vSync.Numerator;
+                        refreshDen = vSync.Denominator;
+                    }
+                }
+            }
+
+            string friendly = targetName?.monitorFriendlyDeviceName ?? string.Empty;
+            string devicePath = targetName?.monitorDevicePath ?? string.Empty;
+            string edid = targetName.HasValue && (targetName.Value.edidManufactureId != 0 || targetName.Value.edidProductCodeId != 0)
+                ? string.Create(CultureInfo.InvariantCulture, $"{targetName.Value.edidManufactureId:X4}:{targetName.Value.edidProductCodeId:X4}")
+                : string.Empty;
+
+            bool isVirtual =
+                friendly.Contains("VDD", StringComparison.OrdinalIgnoreCase) ||
+                friendly.Contains("Virtual", StringComparison.OrdinalIgnoreCase) ||
+                adapterName.Contains("ROOT#DISPLAY", StringComparison.OrdinalIgnoreCase) ||
+                adapterName.Contains("Virtual", StringComparison.OrdinalIgnoreCase);
+
+            results.Add(new DisplayInfo
+            {
+                AdapterLowPart = path.targetInfo.adapterId.LowPart,
+                AdapterHighPart = path.targetInfo.adapterId.HighPart,
+                SourceId = path.sourceInfo.id,
+                TargetId = path.targetInfo.id,
+                GdiDeviceName = sourceName ?? string.Empty,
+                FriendlyName = friendly,
+                Edid = edid,
+                DevicePath = devicePath,
+                AdapterPath = adapterName,
+                ConnectorInstance = targetName?.connectorInstance ?? 0,
+                OutputTechnology = path.targetInfo.outputTechnology,
+                IsActive = isActive,
+                IsPrimary = isPrimary,
+                Width = width,
+                Height = height,
+                PositionX = posX,
+                PositionY = posY,
+                RefreshNumerator = isActive ? refreshNum : 0,
+                RefreshDenominator = isActive ? refreshDen : 0,
+                Rotation = isActive ? CcdNative.CcdRotationToDegrees(path.targetInfo.rotation) : 0,
+                IsVirtual = isVirtual
+            });
+        }
+
+        return results
+            .OrderByDescending(d => d.IsActive)
+            .ThenByDescending(d => d.IsPrimary)
+            .ThenBy(d => d.GdiDeviceName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(d => d.FriendlyName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    public BackendResult ApplyTopology(IReadOnlyList<PlannedDisplay> activeDisplays, bool dryRun)
+    {
+        ArgumentNullException.ThrowIfNull(activeDisplays);
+
+        if (activeDisplays.Count == 0)
+        {
+            return new BackendResult
+            {
+                Success = false,
+                Win32Error = CcdNative.ERROR_INVALID_PARAMETER,
+                Message = "Cannot apply a topology with zero active displays."
+            };
+        }
+
+        var (allPaths, _) = QueryAllPaths();
+        var templates = SelectPreferredPaths(allPaths);
+        var details = new List<string>();
+
+        var newPaths = new CcdNative.DISPLAYCONFIG_PATH_INFO[activeDisplays.Count];
+        var newModes = new CcdNative.DISPLAYCONFIG_MODE_INFO[activeDisplays.Count];
+        var usedSourcesByAdapter = new Dictionary<(uint Low, int High), HashSet<uint>>();
+
+        for (int i = 0; i < activeDisplays.Count; i++)
+        {
+            var planned = activeDisplays[i];
+            if (!templates.TryGetValue(planned.Display.TargetKey, out var path))
+            {
+                return new BackendResult
+                {
+                    Success = false,
+                    Win32Error = CcdNative.ERROR_INVALID_PARAMETER,
+                    Message = $"Display target '{planned.Display.DisplayLabel}' is no longer available in Windows CCD."
+                };
+            }
+
+            var adapterKey = (path.sourceInfo.adapterId.LowPart, path.sourceInfo.adapterId.HighPart);
+            if (!usedSourcesByAdapter.TryGetValue(adapterKey, out var usedSources))
+            {
+                usedSources = [];
+                usedSourcesByAdapter[adapterKey] = usedSources;
+            }
+
+            // Preserve the current source ID if unused on this adapter; otherwise pick the next free ID.
+            uint sourceId = path.sourceInfo.id;
+            if (!usedSources.Add(sourceId))
+            {
+                sourceId = 0;
+                while (!usedSources.Add(sourceId))
+                {
+                    sourceId++;
+                }
+            }
+
+            path.flags = CcdNative.DISPLAYCONFIG_PATH_ACTIVE;
+            path.sourceInfo.id = sourceId;
+            path.sourceInfo.modeInfoIdx = (uint)i;
+            path.sourceInfo.statusFlags = 0;
+
+            path.targetInfo.modeInfoIdx = CcdNative.DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+            path.targetInfo.statusFlags = 0;
+            path.targetInfo.rotation = CcdNative.DegreesToCcdRotation(planned.Rotation);
+            path.targetInfo.scaling = CcdNative.DISPLAYCONFIG_SCALING_IDENTITY;
+            path.targetInfo.refreshRate = ResolveTargetRefreshRate(planned);
+            path.targetInfo.scanLineOrdering = CcdNative.DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
+
+            newPaths[i] = path;
+            newModes[i] = new CcdNative.DISPLAYCONFIG_MODE_INFO
+            {
+                infoType = CcdNative.DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
+                id = sourceId,
+                adapterId = path.sourceInfo.adapterId,
+                sourceMode = new CcdNative.DISPLAYCONFIG_SOURCE_MODE
+                {
+                    width = planned.Width,
+                    height = planned.Height,
+                    pixelFormat = CcdNative.DISPLAYCONFIG_PIXELFORMAT_32BPP,
+                    position = new CcdNative.POINTL { x = planned.X, y = planned.Y }
+                }
+            };
+        }
+
+        // Never combine SDC_SAVE_TO_DATABASE with SDC_VALIDATE (Windows returns ERROR_INVALID_PARAMETER).
+        uint flags = dryRun
+            ? CcdNative.SDC_VALIDATE | CcdNative.SDC_USE_SUPPLIED_DISPLAY_CONFIG | CcdNative.SDC_ALLOW_CHANGES
+            : CcdNative.SDC_APPLY | CcdNative.SDC_USE_SUPPLIED_DISPLAY_CONFIG | CcdNative.SDC_ALLOW_CHANGES | CcdNative.SDC_SAVE_TO_DATABASE;
+
+        int rc = CcdNative.SetDisplayConfig((uint)newPaths.Length, newPaths, (uint)newModes.Length, newModes, flags);
+        if (rc != CcdNative.ERROR_SUCCESS)
+        {
+            return new BackendResult
+            {
+                Success = false,
+                Win32Error = rc,
+                Message = $"SetDisplayConfig({(dryRun ? "SDC_VALIDATE" : "SDC_APPLY")}) failed: {CcdNative.FormatWin32Error(rc)}",
+                Details = details
+            };
+        }
+
+        if (dryRun)
+        {
+            return new BackendResult
+            {
+                Success = true,
+                Win32Error = 0,
+                Message = "SetDisplayConfig(SDC_VALIDATE) succeeded.",
+                Details = details
+            };
+        }
+
+        details.Add("SetDisplayConfig(SDC_APPLY) succeeded.");
+
+        // Post-apply refresh verification: some drivers ignore integer refresh overrides inside
+        // SetDisplayConfig when transitioning between modes; polish dynamically via ChangeDisplaySettingsEx(flags=0).
+        var afterDisplays = QueryDisplays();
+        foreach (var planned in activeDisplays)
+        {
+            if (planned.RefreshHz <= 0)
+            {
+                continue;
+            }
+
+            var actual = afterDisplays.FirstOrDefault(d => d.TargetKey == planned.Display.TargetKey);
+            if (actual is null || !actual.IsActive || string.IsNullOrWhiteSpace(actual.GdiDeviceName))
+            {
+                continue;
+            }
+
+            if (Math.Abs(actual.RefreshHz - planned.RefreshHz) <= 1.5)
+            {
+                continue;
+            }
+
+            var (polishRc, polishMsg) = PolishRefreshRateDynamic(actual.GdiDeviceName, planned.Width, planned.Height, planned.RefreshHz);
+            details.Add(polishMsg);
+            if (polishRc != 0)
+            {
+                return new BackendResult
+                {
+                    Success = false,
+                    Win32Error = polishRc,
+                    Message = string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"Topology applied, but failed to set {planned.Display.DisplayLabel} to {planned.RefreshHz:0.##} Hz: {polishMsg}"),
+                    Details = details
+                };
+            }
+        }
+
+        return new BackendResult
+        {
+            Success = true,
+            Win32Error = 0,
+            Message = "Display configuration applied successfully.",
+            Details = details
+        };
+    }
+
+    private static Dictionary<DisplayTargetKey, CcdNative.DISPLAYCONFIG_PATH_INFO> SelectPreferredPaths(
+        CcdNative.DISPLAYCONFIG_PATH_INFO[] paths)
+    {
+        var selected = new Dictionary<DisplayTargetKey, CcdNative.DISPLAYCONFIG_PATH_INFO>();
+        foreach (var p in paths)
+        {
+            if (!p.targetInfo.targetAvailable)
+            {
+                continue;
+            }
+
+            var key = new DisplayTargetKey(p.targetInfo.adapterId.LowPart, p.targetInfo.adapterId.HighPart, p.targetInfo.id);
+            bool isActive = (p.flags & CcdNative.DISPLAYCONFIG_PATH_ACTIVE) != 0;
+            if (!selected.TryGetValue(key, out var existing) ||
+                ((existing.flags & CcdNative.DISPLAYCONFIG_PATH_ACTIVE) == 0 && isActive))
+            {
+                selected[key] = p;
+            }
+        }
+
+        return selected;
+    }
+
+    private static CcdNative.DISPLAYCONFIG_RATIONAL ResolveTargetRefreshRate(PlannedDisplay planned)
+    {
+        if (planned.RefreshHz <= 0)
+        {
+            return new CcdNative.DISPLAYCONFIG_RATIONAL { Numerator = 0, Denominator = 0 };
+        }
+
+        if (planned.Display.IsActive &&
+            planned.Display.RefreshDenominator > 0 &&
+            Math.Abs(planned.Display.RefreshHz - planned.RefreshHz) <= 1.0)
+        {
+            return new CcdNative.DISPLAYCONFIG_RATIONAL
+            {
+                Numerator = planned.Display.RefreshNumerator,
+                Denominator = planned.Display.RefreshDenominator
+            };
+        }
+
+        return new CcdNative.DISPLAYCONFIG_RATIONAL
+        {
+            Numerator = (uint)Math.Round(planned.RefreshHz),
+            Denominator = 1
+        };
+    }
+
+    private static (int ExitCode, string Message) PolishRefreshRateDynamic(string gdiDeviceName, uint width, uint height, double targetHz)
+    {
+        var current = CreateDevMode();
+        if (!CcdNative.EnumDisplaySettingsEx(gdiDeviceName, CcdNative.ENUM_CURRENT_SETTINGS, ref current, 0))
+        {
+            return (-1, $"EnumDisplaySettingsEx failed for {gdiDeviceName}.");
+        }
+
+        uint targetWidth = width > 0 ? width : current.dmPelsWidth;
+        uint targetHeight = height > 0 ? height : current.dmPelsHeight;
+        uint bestFreq = 0;
+        double bestDiff = double.MaxValue;
+
+        for (int modeIdx = 0; ; modeIdx++)
+        {
+            var mode = CreateDevMode();
+            if (!CcdNative.EnumDisplaySettingsEx(gdiDeviceName, modeIdx, ref mode, 0))
+            {
+                break;
+            }
+
+            if (mode.dmPelsWidth != targetWidth || mode.dmPelsHeight != targetHeight)
+            {
+                continue;
+            }
+
+            if (mode.dmBitsPerPel != 0 && current.dmBitsPerPel != 0 && mode.dmBitsPerPel != current.dmBitsPerPel)
+            {
+                continue;
+            }
+
+            double diff = Math.Abs(mode.dmDisplayFrequency - targetHz);
+            if (diff <= 1.5 && diff < bestDiff)
+            {
+                bestDiff = diff;
+                bestFreq = mode.dmDisplayFrequency;
+            }
+        }
+
+        if (bestFreq == 0)
+        {
+            return (-1, string.Create(
+                CultureInfo.InvariantCulture,
+                $"No supported {targetWidth}x{targetHeight} mode found near {targetHz:0.##} Hz on {gdiDeviceName}."));
+        }
+
+        current.dmPelsWidth = targetWidth;
+        current.dmPelsHeight = targetHeight;
+        current.dmDisplayFrequency = bestFreq;
+        current.dmFields = CcdNative.DM_PELSWIDTH | CcdNative.DM_PELSHEIGHT | CcdNative.DM_DISPLAYFREQUENCY;
+
+        // flags = 0 (dynamic) avoids Windows 11 rejecting CDS_UPDATEREGISTRY when no legacy registry entry exists.
+        int rc = CcdNative.ChangeDisplaySettingsEx(gdiDeviceName, ref current, IntPtr.Zero, 0, IntPtr.Zero);
+        return rc == 0
+            ? (0, string.Create(CultureInfo.InvariantCulture, $"Adjusted {gdiDeviceName} refresh rate dynamically to {bestFreq} Hz (rc=0)."))
+            : (rc, string.Create(CultureInfo.InvariantCulture, $"ChangeDisplaySettingsEx({gdiDeviceName}, {bestFreq} Hz, dynamic) returned {rc}."));
+    }
+
+    private static CcdNative.DEVMODE CreateDevMode() => new()
+    {
+        dmSize = (ushort)Marshal.SizeOf<CcdNative.DEVMODE>()
+    };
+
+    private static (CcdNative.DISPLAYCONFIG_PATH_INFO[] Paths, CcdNative.DISPLAYCONFIG_MODE_INFO[] Modes) QueryAllPaths()
+    {
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            int sizeRc = CcdNative.GetDisplayConfigBufferSizes(CcdNative.QDC_ALL_PATHS, out uint pathCount, out uint modeCount);
+            if (sizeRc != CcdNative.ERROR_SUCCESS)
+            {
+                throw new InvalidOperationException($"GetDisplayConfigBufferSizes failed: {CcdNative.FormatWin32Error(sizeRc)}");
+            }
+
+            var paths = new CcdNative.DISPLAYCONFIG_PATH_INFO[pathCount];
+            var modes = new CcdNative.DISPLAYCONFIG_MODE_INFO[modeCount];
+            int queryRc = CcdNative.QueryDisplayConfig(CcdNative.QDC_ALL_PATHS, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+
+            if (queryRc == CcdNative.ERROR_INSUFFICIENT_BUFFER)
+            {
+                continue;
+            }
+
+            if (queryRc != CcdNative.ERROR_SUCCESS)
+            {
+                throw new InvalidOperationException($"QueryDisplayConfig failed: {CcdNative.FormatWin32Error(queryRc)}");
+            }
+
+            if (pathCount < paths.Length)
+            {
+                Array.Resize(ref paths, (int)pathCount);
+            }
+            if (modeCount < modes.Length)
+            {
+                Array.Resize(ref modes, (int)modeCount);
+            }
+
+            return (paths, modes);
+        }
+
+        throw new InvalidOperationException("Display configuration kept changing while querying Windows CCD.");
+    }
+
+    private static CcdNative.DISPLAYCONFIG_TARGET_DEVICE_NAME? GetTargetDeviceName(CcdNative.LUID adapterId, uint targetId)
+    {
+        var req = new CcdNative.DISPLAYCONFIG_TARGET_DEVICE_NAME();
+        req.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME;
+        req.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_TARGET_DEVICE_NAME>();
+        req.header.adapterId = adapterId;
+        req.header.id = targetId;
+
+        return CcdNative.DisplayConfigGetDeviceInfo(ref req) == CcdNative.ERROR_SUCCESS ? req : null;
+    }
+
+    private static string? GetSourceDeviceName(CcdNative.LUID adapterId, uint sourceId)
+    {
+        var req = new CcdNative.DISPLAYCONFIG_SOURCE_DEVICE_NAME();
+        req.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        req.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_SOURCE_DEVICE_NAME>();
+        req.header.adapterId = adapterId;
+        req.header.id = sourceId;
+
+        return CcdNative.DisplayConfigGetDeviceInfo(ref req) == CcdNative.ERROR_SUCCESS ? req.viewGdiDeviceName : null;
+    }
+
+    private static string GetAdapterName(CcdNative.LUID adapterId)
+    {
+        var req = new CcdNative.DISPLAYCONFIG_ADAPTER_NAME();
+        req.header.type = CcdNative.DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME;
+        req.header.size = (uint)Marshal.SizeOf<CcdNative.DISPLAYCONFIG_ADAPTER_NAME>();
+        req.header.adapterId = adapterId;
+
+        return CcdNative.DisplayConfigGetDeviceInfo(ref req) == CcdNative.ERROR_SUCCESS
+            ? req.adapterDevicePath ?? string.Empty
+            : string.Empty;
+    }
+}

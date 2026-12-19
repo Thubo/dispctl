@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>dispctl</AssemblyName>
+    <Product>dispctl</Product>
+    <Description>Native Windows CCD display profile switcher and CLI</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DispCtl.Core\DispCtl.Core.csproj" />
+  </ItemGroup>
+</Project>

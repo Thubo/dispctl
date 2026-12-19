@@ -1,0 +1,329 @@
+using System.Runtime.InteropServices;
+
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
+namespace DispCtl.Core.Interop;
+
+/// <summary>
+/// P/Invoke declarations for Windows CCD (Connecting and Configuring Displays)
+/// and legacy GDI display mode APIs in user32.dll.
+/// Struct layouts match x64 Windows 10/11 SDK definitions (verified via SDC_VALIDATE).
+/// </summary>
+public static class CcdNative
+{
+    // QueryDisplayConfig flags
+    public const uint QDC_ALL_PATHS = 0x00000001;
+
+    // SetDisplayConfig flags
+    public const uint SDC_USE_SUPPLIED_DISPLAY_CONFIG = 0x00000020;
+    public const uint SDC_VALIDATE = 0x00000040;
+    public const uint SDC_APPLY = 0x00000080;
+    public const uint SDC_SAVE_TO_DATABASE = 0x00000200;
+    public const uint SDC_ALLOW_CHANGES = 0x00000400;
+
+    // Path flags and indices
+    public const uint DISPLAYCONFIG_PATH_ACTIVE = 0x00000001;
+    public const uint DISPLAYCONFIG_PATH_MODE_IDX_INVALID = 0xFFFFFFFF;
+
+    // Mode info types
+    public const uint DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE = 1;
+    public const uint DISPLAYCONFIG_MODE_INFO_TYPE_TARGET = 2;
+
+    // Pixel format
+    public const uint DISPLAYCONFIG_PIXELFORMAT_32BPP = 4;
+
+    // Rotation values
+    public const uint DISPLAYCONFIG_ROTATION_IDENTITY = 1;
+    public const uint DISPLAYCONFIG_ROTATION_ROTATE90 = 2;
+    public const uint DISPLAYCONFIG_ROTATION_ROTATE180 = 3;
+    public const uint DISPLAYCONFIG_ROTATION_ROTATE270 = 4;
+
+    // Scaling values (IDENTITY = 1 must be used when supplying source mode)
+    public const uint DISPLAYCONFIG_SCALING_IDENTITY = 1;
+
+    // Scanline ordering
+    public const uint DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE = 1;
+
+    // DisplayConfigGetDeviceInfo packet types
+    public const uint DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME = 1;
+    public const uint DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
+    public const uint DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME = 4;
+
+    // DEVMODE field flags
+    public const uint DM_PELSWIDTH = 0x00080000;
+    public const uint DM_PELSHEIGHT = 0x00100000;
+    public const uint DM_DISPLAYFREQUENCY = 0x00400000;
+
+    // EnumDisplaySettingsEx special mode numbers
+    public const int ENUM_CURRENT_SETTINGS = -1;
+
+    // Win32 error codes
+    public const int ERROR_SUCCESS = 0;
+    public const int ERROR_ACCESS_DENIED = 5;
+    public const int ERROR_GEN_FAILURE = 31;
+    public const int ERROR_NOT_SUPPORTED = 50;
+    public const int ERROR_INVALID_PARAMETER = 87;
+    public const int ERROR_INSUFFICIENT_BUFFER = 122;
+    public const int ERROR_BAD_CONFIGURATION = 1610;
+
+    // MessageBox flags
+    public const uint MB_OK = 0x00000000;
+    public const uint MB_ICONERROR = 0x00000010;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct LUID
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct POINTL
+    {
+        public int x;
+        public int y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_RATIONAL
+    {
+        public uint Numerator;
+        public uint Denominator;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_2DREGION
+    {
+        public uint cx;
+        public uint cy;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_VIDEO_SIGNAL_INFO
+    {
+        public ulong pixelRate;
+        public DISPLAYCONFIG_RATIONAL hSyncFreq;
+        public DISPLAYCONFIG_RATIONAL vSyncFreq;
+        public DISPLAYCONFIG_2DREGION activeSize;
+        public DISPLAYCONFIG_2DREGION totalSize;
+        public uint videoStandard;
+        public uint scanLineOrdering;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_TARGET_MODE
+    {
+        public DISPLAYCONFIG_VIDEO_SIGNAL_INFO targetVideoSignalInfo;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_SOURCE_MODE
+    {
+        public uint width;
+        public uint height;
+        public uint pixelFormat;
+        public POINTL position;
+    }
+
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    public struct DISPLAYCONFIG_MODE_INFO
+    {
+        [FieldOffset(0)] public uint infoType;
+        [FieldOffset(4)] public uint id;
+        [FieldOffset(8)] public LUID adapterId;
+        [FieldOffset(16)] public DISPLAYCONFIG_TARGET_MODE targetMode;
+        [FieldOffset(16)] public DISPLAYCONFIG_SOURCE_MODE sourceMode;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_PATH_SOURCE_INFO
+    {
+        public LUID adapterId;
+        public uint id;
+        public uint modeInfoIdx;
+        public uint statusFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_PATH_TARGET_INFO
+    {
+        public LUID adapterId;
+        public uint id;
+        public uint modeInfoIdx;
+        public uint outputTechnology;
+        public uint rotation;
+        public uint scaling;
+        public DISPLAYCONFIG_RATIONAL refreshRate;
+        public uint scanLineOrdering;
+        [MarshalAs(UnmanagedType.Bool)] public bool targetAvailable;
+        public uint statusFlags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_PATH_INFO
+    {
+        public DISPLAYCONFIG_PATH_SOURCE_INFO sourceInfo;
+        public DISPLAYCONFIG_PATH_TARGET_INFO targetInfo;
+        public uint flags;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_DEVICE_INFO_HEADER
+    {
+        public uint type;
+        public uint size;
+        public LUID adapterId;
+        public uint id;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DISPLAYCONFIG_SOURCE_DEVICE_NAME
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string viewGdiDeviceName;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DISPLAYCONFIG_TARGET_DEVICE_NAME
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        public uint flags;
+        public uint outputTechnology;
+        public ushort edidManufactureId;
+        public ushort edidProductCodeId;
+        public uint connectorInstance;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string monitorFriendlyDeviceName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string monitorDevicePath;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DISPLAYCONFIG_ADAPTER_NAME
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string adapterDevicePath;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmDeviceName;
+        public ushort dmSpecVersion;
+        public ushort dmDriverVersion;
+        public ushort dmSize;
+        public ushort dmDriverExtra;
+        public uint dmFields;
+        public int dmPositionX;
+        public int dmPositionY;
+        public uint dmDisplayOrientation;
+        public uint dmDisplayFixedOutput;
+        public short dmColor;
+        public short dmDuplex;
+        public short dmYResolution;
+        public short dmTTOption;
+        public short dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string dmFormName;
+        public ushort dmLogPixels;
+        public uint dmBitsPerPel;
+        public uint dmPelsWidth;
+        public uint dmPelsHeight;
+        public uint dmDisplayFlags;
+        public uint dmDisplayFrequency;
+        public uint dmICMMethod;
+        public uint dmICMIntent;
+        public uint dmMediaType;
+        public uint dmDitherType;
+        public uint dmReserved1;
+        public uint dmReserved2;
+        public uint dmPanningWidth;
+        public uint dmPanningHeight;
+    }
+
+    [DllImport("user32.dll")]
+    public static extern int GetDisplayConfigBufferSizes(
+        uint flags,
+        out uint numPathArrayElements,
+        out uint numModeInfoArrayElements);
+
+    [DllImport("user32.dll")]
+    public static extern int QueryDisplayConfig(
+        uint flags,
+        ref uint numPathArrayElements,
+        [Out] DISPLAYCONFIG_PATH_INFO[] pathArray,
+        ref uint numModeInfoArrayElements,
+        [Out] DISPLAYCONFIG_MODE_INFO[] modeInfoArray,
+        IntPtr currentTopologyId);
+
+    [DllImport("user32.dll")]
+    public static extern int SetDisplayConfig(
+        uint numPathArrayElements,
+        [In] DISPLAYCONFIG_PATH_INFO[]? pathArray,
+        uint numModeInfoArrayElements,
+        [In] DISPLAYCONFIG_MODE_INFO[]? modeInfoArray,
+        uint flags);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_SOURCE_DEVICE_NAME requestPacket);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_TARGET_DEVICE_NAME requestPacket);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_ADAPTER_NAME requestPacket);
+
+    [DllImport("user32.dll", EntryPoint = "EnumDisplaySettingsExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool EnumDisplaySettingsEx(
+        string lpszDeviceName,
+        int iModeNum,
+        ref DEVMODE lpDevMode,
+        uint dwFlags);
+
+    [DllImport("user32.dll", EntryPoint = "ChangeDisplaySettingsExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern int ChangeDisplaySettingsEx(
+        string lpszDeviceName,
+        ref DEVMODE lpDevMode,
+        IntPtr hwnd,
+        uint dwflags,
+        IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern int MessageBoxW(
+        IntPtr hWnd,
+        string lpText,
+        string lpCaption,
+        uint uType);
+
+    public static int CcdRotationToDegrees(uint rotation) => rotation switch
+    {
+        DISPLAYCONFIG_ROTATION_ROTATE90 => 90,
+        DISPLAYCONFIG_ROTATION_ROTATE180 => 180,
+        DISPLAYCONFIG_ROTATION_ROTATE270 => 270,
+        _ => 0
+    };
+
+    public static uint DegreesToCcdRotation(int degrees) => (((degrees % 360) + 360) % 360) switch
+    {
+        90 => DISPLAYCONFIG_ROTATION_ROTATE90,
+        180 => DISPLAYCONFIG_ROTATION_ROTATE180,
+        270 => DISPLAYCONFIG_ROTATION_ROTATE270,
+        _ => DISPLAYCONFIG_ROTATION_IDENTITY
+    };
+
+    public static string FormatWin32Error(int code) => code switch
+    {
+        ERROR_SUCCESS => "Success (0)",
+        ERROR_ACCESS_DENIED => "Access denied (5) - session may be locked, UAC-protected, or non-interactive",
+        ERROR_GEN_FAILURE => "Display driver failed to apply the requested configuration (31)",
+        ERROR_NOT_SUPPORTED => "Requested display configuration is not supported (50)",
+        ERROR_INVALID_PARAMETER => "Invalid display configuration parameter (87)",
+        ERROR_INSUFFICIENT_BUFFER => "Display configuration changed concurrently; insufficient buffer (122)",
+        ERROR_BAD_CONFIGURATION => "Bad display configuration database entry (1610)",
+        _ => $"Win32 error {code}"
+    };
+}

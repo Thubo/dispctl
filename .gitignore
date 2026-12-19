@@ -1,0 +1,18 @@
+# Build outputs
+bin/
+obj/
+dist/
+packaging/winget/out/
+*.user
+*.suo
+*.log
+
+# Personal local config (keep hardware IDs out of git)
+profiles.json
+
+# IDE / OS
+.vs/
+.vscode/
+Thumbs.db
+Desktop.ini
+*.lnk
