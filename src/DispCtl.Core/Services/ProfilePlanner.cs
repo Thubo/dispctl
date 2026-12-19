@@ -220,6 +220,105 @@ public static class ProfilePlanner
             .ToList();
     }
 
+    /// <summary>
+    /// Returns the name of the first profile whose expected active displays match the current live state,
+    /// or null if no saved profile matches.
+    /// </summary>
+    public static string? FindMatchingProfileName(ProfileConfig config, IReadOnlyList<DisplayInfo> currentDisplays)
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(currentDisplays);
+
+        var activeKeys = currentDisplays
+            .Where(d => d.IsActive)
+            .Select(d => d.TargetKey)
+            .ToHashSet();
+
+        if (activeKeys.Count == 0)
+        {
+            return null;
+        }
+
+        foreach (var (name, profile) in config.Profiles)
+        {
+            if (profile.Displays.Count == 0)
+            {
+                continue;
+            }
+
+            if (MatchesProfile(profile, config, currentDisplays, activeKeys))
+            {
+                return name;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool MatchesProfile(
+        DisplayProfile profile,
+        ProfileConfig config,
+        IReadOnlyList<DisplayInfo> currentDisplays,
+        HashSet<DisplayTargetKey> activeKeys)
+    {
+        var claimed = new HashSet<DisplayTargetKey>();
+
+        foreach (var entry in profile.Displays)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Monitor))
+            {
+                return false;
+            }
+
+            var match = MonitorMatcher.Match(entry.Monitor, config, currentDisplays, claimed);
+            if (match.Display is not { IsActive: true } disp)
+            {
+                return false;
+            }
+
+            claimed.Add(disp.TargetKey);
+
+            if (entry.Primary.HasValue && entry.Primary.Value != disp.IsPrimary)
+            {
+                return false;
+            }
+
+            if (entry.Width.HasValue && entry.Width.Value != disp.Width)
+            {
+                return false;
+            }
+
+            if (entry.Height.HasValue && entry.Height.Value != disp.Height)
+            {
+                return false;
+            }
+
+            if (entry.Rotation.HasValue && entry.Rotation.Value != disp.Rotation)
+            {
+                return false;
+            }
+
+            if (entry.RefreshHz.HasValue &&
+                entry.RefreshHz.Value > 0 &&
+                Math.Abs(entry.RefreshHz.Value - disp.RefreshHz) > 1.5)
+            {
+                return false;
+            }
+
+            if (entry.Hdr.HasValue && disp.HdrEnabled != entry.Hdr.Value)
+            {
+                return false;
+            }
+
+            if (entry.ScalePercent.HasValue && disp.ScalePercent != entry.ScalePercent.Value)
+            {
+                return false;
+            }
+        }
+
+        return claimed.SetEquals(activeKeys);
+    }
+
     private static string? ValidateModeValues(uint? width, uint? height, double? refreshHz, int? rotation, int? scalePercent, string context)
     {
         if (width == 0)

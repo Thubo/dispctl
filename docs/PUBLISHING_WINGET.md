@@ -6,7 +6,7 @@ This guide walks through submitting `dispctl` to Microsoft's official Windows Pa
 winget install <YourGitHubHandle>.dispctl
 ```
 
-No `.msi` or `Setup.exe` is required — `dispctl` ships as a **true single-file portable `.zip`** containing `dispctl.exe` and `dispctlw.exe`, which WinGet extracts and exposes on `PATH` automatically via symlinks in `%LOCALAPPDATA%\Microsoft\WinGet\Links\`.
+No `.msi` or `Setup.exe` is required — `dispctl` ships as a **true single-file portable `.zip`** containing `dispctl.exe`, `dispctlw.exe`, and `dispctl-tray.exe`, which WinGet extracts and exposes on `PATH` automatically via symlinks in `%LOCALAPPDATA%\Microsoft\WinGet\Links\`.
 
 ---
 
@@ -17,11 +17,11 @@ WinGet downloads the release zip directly from GitHub Releases.
 1. Push your repo to GitHub (`main` branch).
 2. Tag and push a release version matching `<Version>` in `Directory.Build.props`:
    ```powershell
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.2.0
+   git push origin v0.2.0
    ```
-3. Wait for [`.github/workflows/release.yml`](../.github/workflows/release.yml) to finish. It builds true single-file self-contained `dispctl.exe` and `dispctlw.exe`, runs all unit tests, packages `dispctl-v0.1.0-win-x64.zip`, and attaches the matching `.sha256` file to the GitHub Release.
-4. Copy the 64-character hex hash from `dispctl-v0.1.0-win-x64.zip.sha256`.
+3. Wait for [`.github/workflows/release.yml`](../.github/workflows/release.yml) to finish. It builds true single-file NativeAOT `dispctl.exe`, `dispctlw.exe`, and `dispctl-tray.exe`, runs all unit tests, packages `dispctl-v0.2.0-win-x64.zip`, and attaches the matching `.sha256` file to the GitHub Release.
+4. Copy the 64-character hex hash from `dispctl-v0.2.0-win-x64.zip.sha256`.
 
 ---
 
@@ -41,7 +41,7 @@ Run the included generator script from the repository root:
 This creates the 3 required **WinGet schema 1.9.0** files under `packaging\winget\out\YourGitHubHandle.dispctl\0.1.0\`:
 - `YourGitHubHandle.dispctl.yaml` (version manifest)
 - `YourGitHubHandle.dispctl.locale.en-US.yaml` (metadata/description)
-- `YourGitHubHandle.dispctl.installer.yaml` (download URL, SHA256, portable command aliases for `dispctl` and `dispctlw`)
+- `YourGitHubHandle.dispctl.installer.yaml` (download URL, SHA256, portable command aliases for `dispctl`, `dispctlw`, and `dispctl-tray`)
 
 ---
 

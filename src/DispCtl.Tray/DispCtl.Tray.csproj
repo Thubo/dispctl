@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>dispctl-tray</AssemblyName>
+    <Product>dispctl</Product>
+    <Description>System tray quick-picker for dispctl display profiles</Description>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DispCtl.Core\DispCtl.Core.csproj" />
+  </ItemGroup>
+</Project>

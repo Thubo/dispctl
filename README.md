@@ -7,8 +7,10 @@ Legacy display-switching tools rely on `ChangeDisplaySettingsEx` and `\\.\DISPLA
 - **Identify monitors by hardware identity** (`devicePath`, EDID, friendly name) — even when detached or renumbered.
 - **Snapshot your current arrangement** into readable JSON (`dispctl save work`).
 - **Restore multi-monitor topology, resolution, refresh rate, position, primary display, and rotation** atomically (`dispctl apply work`).
-- **Validate changes safely** with `--dry-run` (calls `SetDisplayConfig(SDC_VALIDATE)` without touching your screens).
+- **Validate changes safely** with `--dry-run` (calls `SetDisplayConfig(SDC_VALIDATE)` without touching your screens) or `--confirm` auto-revert.
+- **Control per-monitor HDR and DPI scaling** alongside topology, resolution, and refresh rate.
 - **Generate silent taskbar/desktop shortcuts** (`dispctl shortcut work`) powered by `dispctlw.exe` (zero console flash; native popup only on error).
+- **Switch profiles from the system tray** with `dispctl-tray.exe` (native Win32 tray menu with active-profile checkmark, optional confirm mode, and Windows startup toggle).
 
 See the **[User Guide](docs/USER_GUIDE.md)** for full walkthroughs, recipes, `profiles.json` reference, and troubleshooting.
 
@@ -62,6 +64,14 @@ dispctl shortcut my_config --name "My Config"
 ### Taskbar Shortcuts (`dispctlw.exe`)
 
 Shortcuts created by `dispctl shortcut` target the companion windowless launcher **`dispctlw.exe`** so switching displays never flashes a console window. Errors open a native popup and write details to `%LOCALAPPDATA%\dispctl\last_run.log`.
+
+### System Tray Quick-Picker (`dispctl-tray.exe`)
+
+Run **`dispctl-tray.exe`** (optionally with `--config <path>`) to keep a lightweight native Win32 icon in your notification area. Left- or right-click it to:
+- Switch between saved profiles (the profile matching your current live layout is checked automatically).
+- Toggle **Confirm Mode (15s auto-revert)** before switching.
+- Open `profiles.json` or `last_run.log` directly.
+- Toggle **Start with Windows** (per-user `HKCU\...\Run` entry).
 
 ---
 

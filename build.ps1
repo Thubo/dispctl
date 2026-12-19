@@ -90,6 +90,10 @@ Write-Host "Publishing dispctlw.exe ($modeLabel)..."
 dotnet publish (Join-Path $root 'src\DispCtl.Launcher\DispCtl.Launcher.csproj') @commonArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+Write-Host "Publishing dispctl-tray.exe ($modeLabel)..."
+dotnet publish (Join-Path $root 'src\DispCtl.Tray\DispCtl.Tray.csproj') @commonArgs
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
 Write-Host ''
 Write-Host "Published binaries in ${dist}:"
 Get-ChildItem -Path $dist -Filter '*.exe' | Select-Object Name, @{ Name = 'SizeMB'; Expression = { [math]::Round($_.Length / 1MB, 2) } } | Format-Table -AutoSize

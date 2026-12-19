@@ -8,7 +8,7 @@ A practical, step-by-step guide to installing, configuring, and using **dispctl*
 
 - [Requirements & Installation](#requirements--installation)
 - [Step-by-Step Walkthrough](#step-by-step-walkthrough)
-- [`dispctl.exe` vs `dispctlw.exe`](#dispctlexe-vs-dispctlwexe)
+- [`dispctl.exe`, `dispctlw.exe`, and `dispctl-tray.exe`](#dispctlexe-dispctlwexe-and-dispctl-trayexe)
 - [Common Recipes](#common-recipes)
 - [`profiles.json` Reference](#profilesjson-reference)
 - [Troubleshooting & FAQ](#troubleshooting--faq)
@@ -28,20 +28,20 @@ A practical, step-by-step guide to installing, configuring, and using **dispctl*
 winget install <Publisher>.dispctl
 ```
 
-WinGet automatically adds both `dispctl` and `dispctlw` to your `PATH`, handles clean upgrades (`winget upgrade`), and keeps taskbar shortcuts created by `dispctl shortcut` working across upgrades.
+WinGet automatically adds `dispctl`, `dispctlw`, and `dispctl-tray` to your `PATH`, handles clean upgrades (`winget upgrade`), and keeps taskbar shortcuts created by `dispctl shortcut` working across upgrades.
 
 ### Installing from GitHub Releases (portable `.zip`)
 
 1. Download the latest `dispctl-v*-win-x64.zip` from the repository's **Releases** page.
 2. *(Optional)* Verify the checksum against the companion `.sha256` file:
    ```powershell
-   Get-FileHash .\dispctl-v0.1.0-win-x64.zip -Algorithm SHA256
+   Get-FileHash .\dispctl-v0.2.0-win-x64.zip -Algorithm SHA256
    ```
 3. Unzip it into a permanent folder — avoid leaving it in `Downloads` so shortcuts never break. A good default is `%LOCALAPPDATA%\dispctl\bin`:
    ```powershell
    $installDir = "$env:LOCALAPPDATA\dispctl\bin"
    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-   Expand-Archive .\dispctl-v0.1.0-win-x64.zip -DestinationPath $installDir -Force
+   Expand-Archive .\dispctl-v0.2.0-win-x64.zip -DestinationPath $installDir -Force
    ```
 4. *(Optional)* Add that folder to your **User `PATH`** so you can run `dispctl` from any terminal without typing the full path:
    - **PowerShell:**
@@ -158,14 +158,24 @@ This places `.lnk` files on your Desktop pointing to `dispctlw.exe` (no console 
 
 ---
 
-## `dispctl.exe` vs `dispctlw.exe`
+## `dispctl.exe`, `dispctlw.exe`, and `dispctl-tray.exe`
 
-Both binaries share the exact same engine, but serve different purposes:
+All three binaries share the exact same engine, but serve different purposes:
 
 | Binary | Type | Use Case | Output / Errors |
 | --- | --- | --- | --- |
-| `dispctl.exe` | Console CLI | Terminals, PowerShell scripts, CI/automation | Prints structured text (or `--json`) to stdout/stderr with exit codes `0`, `1`, `2`. |
+| `dispctl.exe` | Console CLI | Terminals, PowerShell scripts, CI/automation | Prints structured text (or `--json`) to stdout/stderr with exit codes `0`, `1`, `2`, `3`. |
 | `dispctlw.exe` | Windowless GUI (`WinExe`) | Desktop shortcuts, Taskbar pins, Stream Deck, hotkeys | Runs silently with zero console flash. Logs the last run to `%LOCALAPPDATA%\dispctl\last_run.log` and shows a Windows error dialog **only** if something fails. |
+| `dispctl-tray.exe` | System tray app (`WinExe`) | One-click profile switching from the Windows notification area | Lists saved profiles dynamically with a checkmark on the active match, optional **Confirm Mode (15s auto-revert)**, quick links to `profiles.json` / `last_run.log`, and a per-user **Start with Windows** toggle. Supports `--config <path>`. |
+
+### Using the System Tray Picker
+
+1. Run `dispctl-tray.exe` (or `dispctl-tray.exe --config "C:\Configs\my-displays.json"`).
+2. Left- or right-click the monitor icon in the Windows notification area.
+3. Click any saved profile to switch immediately (enable **Confirm Mode** first if you want a 15-second auto-revert safety prompt).
+4. Check **Start with Windows** to register a per-user entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` — no administrator rights required. Uncheck it anytime to remove the entry.
+
+`dispctl-tray.exe` is single-instance (launching it twice won't duplicate icons) and automatically restores its tray icon if Windows Explorer restarts.
 
 ---
 
@@ -351,4 +361,4 @@ When you pin a `.lnk` file to the Windows taskbar, Windows makes a copy of it. I
    - `%APPDATA%\dispctl` *(contains `profiles.json`)*
    - `%LOCALAPPDATA%\dispctl` *(contains `last_run.log`)*
 3. If you added `%LOCALAPPDATA%\dispctl\bin` to your User `PATH`, remove that entry in **Edit environment variables for your account**.
-4. Unpin any `dispctl` shortcuts from your Taskbar and delete any `.lnk` files from your Desktop.
+4. Unpin any `dispctl` shortcuts from your Taskbar, delete any `.lnk` files from your Desktop, and (if enabled) uncheck **Start with Windows** in `dispctl-tray.exe` before deleting the folder.

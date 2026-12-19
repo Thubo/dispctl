@@ -392,4 +392,103 @@ public sealed class ProfilePlannerTests
         Assert.Null(rSdr.Hdr);
         Assert.Equal(100, rSdr.ScalePercent);
     }
+
+    [Fact]
+    public void FindMatchingProfileName_MatchesExactActiveLayout()
+    {
+        var config = CreateSampleConfig();
+
+        var dualDisplays = new[]
+        {
+            MockDisplayBackend.SecondaryMonitor(active: true, primary: true, x: 0, y: 0) with { RefreshNumerator = 59940, RefreshDenominator = 1000 },
+            MockDisplayBackend.PrimaryMonitor(active: true, primary: false, x: 1920, y: 0) with { RefreshNumerator = 119980, RefreshDenominator = 1000 },
+            MockDisplayBackend.VirtualDisplay(active: false)
+        };
+        Assert.Equal("my_config", ProfilePlanner.FindMatchingProfileName(config, dualDisplays));
+
+        var singleDisplays = new[]
+        {
+            MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 120, x: 0, y: 0),
+            MockDisplayBackend.SecondaryMonitor(active: false, primary: false)
+        };
+        Assert.Equal("single_main", ProfilePlanner.FindMatchingProfileName(config, singleDisplays));
+    }
+
+    [Fact]
+    public void FindMatchingProfileName_ReturnsNullOnRefreshMismatch()
+    {
+        var config = CreateSampleConfig();
+
+        var displays = new[]
+        {
+            MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 60, x: 0, y: 0),
+            MockDisplayBackend.SecondaryMonitor(active: false, primary: false)
+        };
+
+        Assert.Null(ProfilePlanner.FindMatchingProfileName(config, displays));
+    }
+
+    [Fact]
+    public void FindMatchingProfileName_ReturnsNullOnHdrOrScaleMismatch()
+    {
+        var config = new ProfileConfig
+        {
+            Monitors = new Dictionary<string, MonitorAlias>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["main"] = new() { Name = "ACME-27Q", Edid = "AAA1:1001" }
+            },
+            Profiles = new Dictionary<string, DisplayProfile>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["hdr_125"] = new()
+                {
+                    Displays =
+                    [
+                        new() { Monitor = "main", Width = 2560, Height = 1440, RefreshHz = 120, Primary = true, Hdr = true, ScalePercent = 125 }
+                    ]
+                }
+            }
+        };
+
+        var matching = new[]
+        {
+            MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 120) with
+            {
+                HdrSupported = true,
+                HdrEnabled = true,
+                ScalePercent = 125
+            }
+        };
+        Assert.Equal("hdr_125", ProfilePlanner.FindMatchingProfileName(config, matching));
+
+        var hdrMismatch = new[]
+        {
+            matching[0] with { HdrEnabled = false }
+        };
+        Assert.Null(ProfilePlanner.FindMatchingProfileName(config, hdrMismatch));
+
+        var scaleMismatch = new[]
+        {
+            matching[0] with { ScalePercent = 100 }
+        };
+        Assert.Null(ProfilePlanner.FindMatchingProfileName(config, scaleMismatch));
+    }
+
+    [Fact]
+    public void FindMatchingProfileName_ReturnsNullWhenExtraActiveDisplayOrNoneActive()
+    {
+        var config = CreateSampleConfig();
+
+        var withExtra = new[]
+        {
+            MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 120, x: 0, y: 0),
+            MockDisplayBackend.VirtualDisplay(active: true)
+        };
+        Assert.Null(ProfilePlanner.FindMatchingProfileName(config, withExtra));
+
+        var noneActive = new[]
+        {
+            MockDisplayBackend.PrimaryMonitor(active: false, primary: false)
+        };
+        Assert.Null(ProfilePlanner.FindMatchingProfileName(config, noneActive));
+    }
 }

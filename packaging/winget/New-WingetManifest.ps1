@@ -86,7 +86,7 @@ LicenseUrl: $repoUrl/blob/main/LICENSE
 ShortDescription: Native Windows 10/11 CCD display profile switcher and CLI
 Description: |-
   dispctl is a lightweight, native Windows 10/11 display profile switcher built directly on the Windows CCD (Connecting and Configuring Displays) API.
-  Identify monitors reliably by hardware identity (devicePath, EDID, friendly name), snapshot layouts to JSON, switch multi-monitor topology and refresh rates atomically, validate changes with --dry-run, and generate silent taskbar shortcuts via dispctlw.exe.
+  Identify monitors reliably by hardware identity (devicePath, EDID, friendly name), snapshot layouts to JSON, switch multi-monitor topology, refresh rates, HDR, and DPI scaling atomically, validate changes with --dry-run, guard risky switches with --confirm auto-revert, generate silent taskbar shortcuts with custom icons via dispctlw.exe, and switch profiles from the system tray via dispctl-tray.exe.
 Moniker: dispctl
 Tags:
   - ccd
@@ -116,6 +116,8 @@ NestedInstallerFiles:
     PortableCommandAlias: dispctl
   - RelativeFilePath: dispctlw.exe
     PortableCommandAlias: dispctlw
+  - RelativeFilePath: dispctl-tray.exe
+    PortableCommandAlias: dispctl-tray
 ReleaseDate: $ReleaseDate
 Installers:
   - Architecture: x64
