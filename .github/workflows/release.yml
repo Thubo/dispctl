@@ -20,9 +20,9 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      - name: Build, test, and publish self-contained win-x64
+      - name: Build, test, and publish NativeAOT win-x64
         shell: pwsh
-        run: ./build.ps1 -SelfContained
+        run: ./build.ps1 -NativeAot
 
       - name: Package release archive and SHA256 checksum
         shell: pwsh

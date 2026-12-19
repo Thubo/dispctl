@@ -66,9 +66,16 @@ public static class CcdNative
     public const int ERROR_INSUFFICIENT_BUFFER = 122;
     public const int ERROR_BAD_CONFIGURATION = 1610;
 
-    // MessageBox flags
+    // MessageBox flags and return codes
     public const uint MB_OK = 0x00000000;
+    public const uint MB_YESNO = 0x00000004;
     public const uint MB_ICONERROR = 0x00000010;
+    public const uint MB_ICONQUESTION = 0x00000020;
+    public const uint MB_DEFBUTTON2 = 0x00000100;
+    public const uint MB_SETFOREGROUND = 0x00010000;
+    public const uint MB_TOPMOST = 0x00040000;
+    public const int IDYES = 6;
+    public const int IDTIMEOUT = 32000;
 
     [StructLayout(LayoutKind.Sequential)]
     public struct LUID
@@ -298,6 +305,15 @@ public static class CcdNative
         string lpText,
         string lpCaption,
         uint uType);
+
+    [DllImport("user32.dll", EntryPoint = "MessageBoxTimeoutW", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern int MessageBoxTimeoutW(
+        IntPtr hWnd,
+        string lpText,
+        string lpCaption,
+        uint uType,
+        ushort wLanguageId,
+        uint dwMilliseconds);
 
     public static int CcdRotationToDegrees(uint rotation) => rotation switch
     {

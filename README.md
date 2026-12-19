@@ -72,9 +72,9 @@ Shortcuts created by `dispctl shortcut` target the companion windowless launcher
 | `dispctl list [--json]` | List all available physical & virtual displays (active and detached). |
 | `dispctl profiles [--config <path>]` | List profiles defined in the active `profiles.json`. |
 | `dispctl save <profile> [--config <path>]` | Snapshot the current active display layout into `profiles.json`. |
-| `dispctl apply <profile> [--dry-run] [--force] [--config <path>]` | Validate or apply a saved profile atomically via CCD. |
-| `dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable\|--disable] [--rotation <0\|90\|180\|270>] [--dry-run] [--force]` | Apply an ad-hoc change to a single display without editing a profile. |
-| `dispctl shortcut <profile> [--out <dir>] [--name <title>] [--config <path>]` | Create a Windows `.lnk` shortcut pointing to `dispctlw.exe`. |
+| `dispctl apply <profile> [--dry-run] [--confirm [seconds]] [--force] [--config <path>]` | Validate or apply a saved profile atomically via CCD (optional auto-revert safety timer). |
+| `dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable\|--disable] [--rotation <0\|90\|180\|270>] [--dry-run] [--confirm [seconds]] [--force]` | Apply an ad-hoc change to a single display without editing a profile. |
+| `dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]` | Create a Windows `.lnk` shortcut pointing to `dispctlw.exe`, with an optional custom icon. |
 | `dispctl --version` | Print the version. |
 | `dispctl --help` | Print CLI usage. |
 
@@ -82,6 +82,7 @@ Shortcuts created by `dispctl shortcut` target the companion windowless launcher
 - `0` — Success
 - `1` — Runtime / Win32 API failure
 - `2` — Invalid arguments, missing profile, or blocked zero-display plan
+- `3` — Reverted (changes applied with `--confirm` were declined or timed out and rolled back cleanly)
 
 ---
 
@@ -111,11 +112,14 @@ See [`examples/profiles.example.json`](examples/profiles.example.json) for a sta
 Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows:
 
 ```powershell
-# Framework-dependent single-file exes (fast, small, requires .NET 8 runtime)
+# Framework-dependent single-file exes (fast, tiny, requires .NET 8 runtime)
 .\build.ps1
 
-# Fully self-contained standalone exes (no runtime required, used for GitHub Releases)
+# Trimmed self-contained single-file exes (no runtime or C++ Build Tools required)
 .\build.ps1 -SelfContained
+
+# NativeAOT native binaries (tiny ~2-4 MB, requires VS C++ Build Tools; used by GitHub Releases)
+.\build.ps1 -NativeAot
 ```
 
 Run tests directly:

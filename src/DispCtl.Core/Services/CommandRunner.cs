@@ -9,10 +9,14 @@ namespace DispCtl.Core.Services;
 
 /// <summary>
 /// Shared CLI command parser and executor used by both dispctl.exe and dispctlw.exe.
-/// Exit codes: 0 = success, 1 = runtime/Win32 failure, 2 = invalid arguments/config.
+/// Exit codes: 0 = success, 1 = runtime/Win32 failure, 2 = invalid arguments/config, 3 = reverted (not confirmed).
 /// </summary>
 public sealed class CommandRunner
 {
+    public const int RevertedExitCode = 3;
+    public const int DefaultConfirmSeconds = 15;
+    public const int MaxConfirmSeconds = 120;
+
     private static readonly char[] ForbiddenControlChars = ['\0', '\r', '\n'];
 
     private static readonly HashSet<string> NoFlags = new(StringComparer.OrdinalIgnoreCase);
@@ -20,17 +24,20 @@ public sealed class CommandRunner
 
     private static readonly HashSet<string> ListFlags = new(StringComparer.OrdinalIgnoreCase) { "json" };
     private static readonly HashSet<string> ConfigValues = new(StringComparer.OrdinalIgnoreCase) { "config" };
-    private static readonly HashSet<string> ApplyFlags = new(StringComparer.OrdinalIgnoreCase) { "dry-run", "force" };
-    private static readonly HashSet<string> SetFlags = new(StringComparer.OrdinalIgnoreCase) { "dry-run", "force", "primary", "enable", "disable" };
+    private static readonly HashSet<string> ApplyFlags = new(StringComparer.OrdinalIgnoreCase) { "dry-run", "force", "confirm" };
+    private static readonly HashSet<string> ConfirmOptionalValues = new(StringComparer.OrdinalIgnoreCase) { "confirm" };
+    private static readonly HashSet<string> SetFlags = new(StringComparer.OrdinalIgnoreCase) { "dry-run", "force", "primary", "enable", "disable", "confirm" };
     private static readonly HashSet<string> SetValues = new(StringComparer.OrdinalIgnoreCase) { "monitor", "res", "refresh", "pos", "rotation", "config" };
-    private static readonly HashSet<string> ShortcutValues = new(StringComparer.OrdinalIgnoreCase) { "out", "name", "config" };
+    private static readonly HashSet<string> ShortcutValues = new(StringComparer.OrdinalIgnoreCase) { "out", "name", "icon", "config" };
 
     private readonly IDisplayBackend _backend;
+    private readonly IConfirmationPrompt _confirmationPrompt;
 
-    public CommandRunner(IDisplayBackend backend)
+    public CommandRunner(IDisplayBackend backend, IConfirmationPrompt? confirmationPrompt = null)
     {
         ArgumentNullException.ThrowIfNull(backend);
         _backend = backend;
+        _confirmationPrompt = confirmationPrompt ?? new ConsoleConfirmationPrompt();
     }
 
     public static string Version { get; } = ReadAssemblyVersion();
@@ -169,13 +176,14 @@ public sealed class CommandRunner
 
     private CommandResult RunApply(string[] args, string? baseDir, string? appDataDir)
     {
-        var opts = ParseArgs(args, ApplyFlags, ConfigValues, maxPositionals: 1);
+        var opts = ParseArgs(args, ApplyFlags, ConfigValues, maxPositionals: 1, optionalValueFlags: ConfirmOptionalValues);
         string? profileName = opts.Positionals.FirstOrDefault();
         if (string.IsNullOrWhiteSpace(profileName))
         {
-            return UsageError("Usage: dispctl apply <profile> [--dry-run] [--force] [--config <path>]");
+            return UsageError("Usage: dispctl apply <profile> [--dry-run] [--confirm [seconds]] [--force] [--config <path>]");
         }
 
+        int? confirmSeconds = ParseConfirmSeconds(opts);
         bool dryRun = opts.HasFlag("dry-run");
         bool force = opts.HasFlag("force");
         string configPath = ProfileStore.ResolveConfigPath(opts.GetValue("config"), baseDir, appDataDir);
@@ -183,18 +191,19 @@ public sealed class CommandRunner
         var displays = _backend.QueryDisplays();
         var plan = ProfilePlanner.BuildProfilePlan(profileName, config, displays, force);
 
-        return ExecutePlan(plan, dryRun);
+        return ExecutePlan(plan, dryRun, displays, confirmSeconds);
     }
 
     private CommandResult RunSet(string[] args, string? baseDir, string? appDataDir)
     {
-        var opts = ParseArgs(args, SetFlags, SetValues, maxPositionals: 0);
+        var opts = ParseArgs(args, SetFlags, SetValues, maxPositionals: 0, optionalValueFlags: ConfirmOptionalValues);
         string? selector = opts.GetValue("monitor");
         if (string.IsNullOrWhiteSpace(selector))
         {
-            return UsageError("Usage: dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable|--disable] [--rotation <deg>] [--dry-run]");
+            return UsageError("Usage: dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable|--disable] [--rotation <deg>] [--dry-run] [--confirm [seconds]]");
         }
 
+        int? confirmSeconds = ParseConfirmSeconds(opts);
         bool dryRun = opts.HasFlag("dry-run");
         bool force = opts.HasFlag("force");
         bool enable = opts.HasFlag("enable");
@@ -281,7 +290,7 @@ public sealed class CommandRunner
         };
 
         var plan = ProfilePlanner.BuildAdHocPlan(setOptions, config, displays);
-        return ExecutePlan(plan, dryRun);
+        return ExecutePlan(plan, dryRun, displays, confirmSeconds);
     }
 
     private CommandResult RunShortcut(string[] args, string? baseDir, string? appDataDir)
@@ -290,7 +299,7 @@ public sealed class CommandRunner
         string? profileName = opts.Positionals.FirstOrDefault();
         if (string.IsNullOrWhiteSpace(profileName))
         {
-            return UsageError("Usage: dispctl shortcut <profile> [--out <dir>] [--name <title>] [--config <path>]");
+            return UsageError("Usage: dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]");
         }
 
         ValidateNoControlChars(profileName, "profile");
@@ -308,12 +317,17 @@ public sealed class CommandRunner
             opts.GetValue("out"),
             opts.GetValue("name"),
             explicitConfig,
-            baseDir);
+            baseDir,
+            opts.GetValue("icon"));
 
         return Ok($"Created shortcut: {shortcutPath}");
     }
 
-    private CommandResult ExecutePlan(ApplyPlan plan, bool dryRun)
+    private CommandResult ExecutePlan(
+        ApplyPlan plan,
+        bool dryRun,
+        IReadOnlyList<DisplayInfo> previousDisplays,
+        int? confirmSeconds)
     {
         if (plan.IsBlocked)
         {
@@ -364,14 +378,76 @@ public sealed class CommandRunner
         }
 
         sb.AppendLine(CultureInfo.InvariantCulture, $"  RESULT   {result.Message}");
+
+        if (confirmSeconds.HasValue)
+        {
+            if (dryRun)
+            {
+                sb.AppendLine(CultureInfo.InvariantCulture, $"  CONFIRM  Would prompt for confirmation ({confirmSeconds.Value}s auto-revert) on a live run.");
+                return Ok(sb.ToString().TrimEnd());
+            }
+
+            var rollback = ProfilePlanner.CaptureRollbackDisplays(previousDisplays);
+            if (rollback.Count == 0)
+            {
+                sb.AppendLine("  CONFIRM  Skipped rollback prompt (no previously active displays captured).");
+                return Ok(sb.ToString().TrimEnd());
+            }
+
+            bool keep = _confirmationPrompt.Confirm(confirmSeconds.Value, plan.Description);
+            if (keep)
+            {
+                sb.AppendLine("  CONFIRM  Changes kept.");
+                return Ok(sb.ToString().TrimEnd());
+            }
+
+            var revertResult = _backend.ApplyTopology(rollback, dryRun: false);
+            if (!revertResult.Success)
+            {
+                return new CommandResult
+                {
+                    ExitCode = 1,
+                    Output = sb.ToString().TrimEnd(),
+                    Error = $"Failed to revert display configuration: {revertResult.Message}"
+                };
+            }
+
+            sb.AppendLine("  CONFIRM  Not confirmed; reverted to previous display configuration.");
+            return new CommandResult
+            {
+                ExitCode = RevertedExitCode,
+                Output = sb.ToString().TrimEnd(),
+                Error = string.Empty
+            };
+        }
+
         return Ok(sb.ToString().TrimEnd());
+    }
+
+    private static int? ParseConfirmSeconds(ParsedArgs opts)
+    {
+        string? raw = opts.GetValue("confirm");
+        if (raw is not null)
+        {
+            if (!int.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int seconds) ||
+                seconds < 1 ||
+                seconds > MaxConfirmSeconds)
+            {
+                throw new ArgumentException($"Invalid --confirm timeout '{raw}'. Expected an integer between 1 and {MaxConfirmSeconds} seconds.");
+            }
+
+            return seconds;
+        }
+
+        return opts.HasFlag("confirm") ? DefaultConfirmSeconds : null;
     }
 
     private static ParsedArgs ParseArgs(
         string[] args,
         HashSet<string> allowedFlags,
         HashSet<string> allowedValues,
-        int maxPositionals)
+        int maxPositionals,
+        HashSet<string>? optionalValueFlags = null)
     {
         var positionals = new List<string>();
         var flags = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -396,11 +472,27 @@ public sealed class CommandRunner
             {
                 string key = raw[..eq];
                 string val = raw[(eq + 1)..];
-                if (!allowedValues.Contains(key))
+                bool allowedEq = allowedValues.Contains(key) || (optionalValueFlags?.Contains(key) ?? false);
+                if (!allowedEq)
                 {
                     throw new ArgumentException($"Unknown option '--{key}'.");
                 }
                 values[key] = val;
+                continue;
+            }
+
+            if (optionalValueFlags is not null && optionalValueFlags.Contains(raw))
+            {
+                if (i + 1 < args.Length &&
+                    !args[i + 1].StartsWith("--", StringComparison.Ordinal) &&
+                    int.TryParse(args[i + 1], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _))
+                {
+                    values[raw] = args[++i];
+                }
+                else
+                {
+                    flags.Add(raw);
+                }
                 continue;
             }
 
@@ -466,11 +558,11 @@ public sealed class CommandRunner
           dispctl list [--json]
           dispctl profiles [--config <path>]
           dispctl save <profile> [--config <path>]
-          dispctl apply <profile> [--dry-run] [--force] [--config <path>]
+          dispctl apply <profile> [--dry-run] [--confirm [seconds]] [--force] [--config <path>]
           dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>]
                       [--primary] [--enable|--disable] [--rotation <0|90|180|270>]
-                      [--dry-run] [--force] [--config <path>]
-          dispctl shortcut <profile> [--out <dir>] [--name <title>] [--config <path>]
+                      [--dry-run] [--confirm [seconds]] [--force] [--config <path>]
+          dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]
           dispctl --version
           dispctl --help
         """;

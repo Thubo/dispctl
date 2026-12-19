@@ -185,6 +185,20 @@ public static class ProfilePlanner
         return FinalizePlan($"Set '{options.MonitorSelector}'", planned, currentDisplays, warnings);
     }
 
+    /// <summary>
+    /// Captures all currently active displays as a rollback plan for --confirm auto-revert.
+    /// </summary>
+    public static IReadOnlyList<PlannedDisplay> CaptureRollbackDisplays(IReadOnlyList<DisplayInfo> currentDisplays)
+    {
+        ArgumentNullException.ThrowIfNull(currentDisplays);
+
+        return currentDisplays
+            .Where(d => d.IsActive)
+            .Select(d => CreateKeptDisplay(d, primary: d.IsPrimary))
+            .OrderByDescending(d => d.Primary)
+            .ToList();
+    }
+
     private static string? ValidateModeValues(uint? width, uint? height, double? refreshHz, int? rotation, string context)
     {
         if (width == 0)

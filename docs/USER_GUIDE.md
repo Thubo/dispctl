@@ -133,8 +133,22 @@ dispctl apply gaming
 
 ```powershell
 dispctl shortcut work --name "Work Mode"
-dispctl shortcut gaming --name "Gaming Mode"
+dispctl shortcut gaming --name "Gaming Mode" --icon "C:\Icons\gaming.ico"
 ```
+
+You can pass either a `.ico` file path or a Windows resource DLL with an index (e.g. `--icon "%SystemRoot%\System32\imageres.dll,109"` or `--icon shell32.dll,15`) so pinned taskbar icons are visually distinct.
+
+### Safety Net: Auto-Revert with `--confirm`
+
+Pass `--confirm` (default 15 seconds) or `--confirm 10` (1–120 seconds) when testing a risky profile or refresh rate:
+
+```powershell
+dispctl apply gaming --confirm 15
+```
+
+- In `dispctl.exe`, press **`Y`** / **`Enter`** to keep or **`N`** / **`Esc`** to revert immediately.
+- In `dispctlw.exe` (shortcuts), a topmost timed dialog asks whether to keep the changes.
+- If you do nothing (or decline), `dispctl` automatically rolls back to your previous active display configuration and exits with code `3`.
 
 This places `.lnk` files on your Desktop pointing to `dispctlw.exe` (no console window flash). To pin one to your taskbar:
 
@@ -201,6 +215,7 @@ Exit codes returned by both `dispctl.exe` and `dispctlw.exe`:
 - `0` — Success
 - `1` — Runtime / Win32 display driver error
 - `2` — Invalid arguments, unknown flag, missing profile, or blocked zero-display plan
+- `3` — Reverted (changes applied with `--confirm` were declined or timed out and rolled back cleanly)
 
 ### Keyboard shortcuts & Stream Deck
 

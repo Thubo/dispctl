@@ -4,6 +4,8 @@
     <AssemblyName>dispctlw</AssemblyName>
     <Product>dispctl</Product>
     <Description>Windowless shortcut launcher for dispctl</Description>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
   </PropertyGroup>
 
   <ItemGroup>

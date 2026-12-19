@@ -188,6 +188,145 @@ public sealed class CommandRunnerTests : IDisposable
         Assert.Contains("boom", res.Error);
     }
 
+    [Fact]
+    public void ApplyConfirm_WhenConfirmed_ReturnsExit0AndAppliesOnce()
+    {
+        string cfg = Path.Combine(_tempDir, "profiles.json");
+        var backend = new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor(), MockDisplayBackend.SecondaryMonitor()]);
+        var prompt = new StubConfirmationPrompt(true);
+        var runner = new CommandRunner(backend, prompt);
+
+        Assert.Equal(0, runner.Execute(["save", "work", "--config", cfg]).ExitCode);
+        var res = runner.Execute(["apply", "work", "--confirm", "--config", cfg]);
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Single(backend.Calls);
+        Assert.Equal([CommandRunner.DefaultConfirmSeconds], prompt.Timeouts);
+        Assert.Contains("Changes kept.", res.Output);
+    }
+
+    [Fact]
+    public void ApplyConfirm_WhenDeclined_RevertsToPreviousAndReturnsExit3()
+    {
+        string cfg = Path.Combine(_tempDir, "profiles.json");
+        var primary = MockDisplayBackend.PrimaryMonitor(active: true, primary: true, hz: 144, x: 0, y: 0);
+        var secondary = MockDisplayBackend.SecondaryMonitor(active: true, primary: false, hz: 60, x: 2560, y: 0);
+        var backend = new MockDisplayBackend([primary, secondary]);
+        var prompt = new StubConfirmationPrompt(false);
+        var runner = new CommandRunner(backend, prompt);
+
+        Assert.Equal(0, runner.Execute(["save", "dual", "--config", cfg]).ExitCode);
+
+        // Apply a single-monitor profile with --confirm 10 and decline.
+        var res = runner.Execute(["set", "--monitor", "BETA-24F", "--disable", "--confirm", "10", "--config", cfg]);
+
+        Assert.Equal(CommandRunner.RevertedExitCode, res.ExitCode);
+        Assert.Equal(2, backend.Calls.Count);
+        Assert.Single(backend.Calls[0].Active);
+        Assert.Equal(2, backend.Calls[1].Active.Count);
+        Assert.Equal([10], prompt.Timeouts);
+        Assert.Contains("reverted", res.Output);
+    }
+
+    [Fact]
+    public void ApplyConfirmBeforePositional_WorksCleanly()
+    {
+        string cfg = Path.Combine(_tempDir, "profiles.json");
+        var backend = new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]);
+        var prompt = new StubConfirmationPrompt(true);
+        var runner = new CommandRunner(backend, prompt);
+
+        Assert.Equal(0, runner.Execute(["save", "work", "--config", cfg]).ExitCode);
+        var res = runner.Execute(["apply", "--confirm", "work", "--config", cfg]);
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Equal([CommandRunner.DefaultConfirmSeconds], prompt.Timeouts);
+    }
+
+    [Fact]
+    public void ApplyConfirmDryRun_DoesNotPrompt()
+    {
+        string cfg = Path.Combine(_tempDir, "profiles.json");
+        var backend = new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]);
+        var prompt = new StubConfirmationPrompt(false);
+        var runner = new CommandRunner(backend, prompt);
+
+        Assert.Equal(0, runner.Execute(["save", "work", "--config", cfg]).ExitCode);
+        var res = runner.Execute(["apply", "work", "--confirm=20", "--dry-run", "--config", cfg]);
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.Empty(prompt.Timeouts);
+        Assert.Contains("20s auto-revert", res.Output);
+    }
+
+    [Theory]
+    [InlineData("--confirm=0")]
+    [InlineData("--confirm=-5")]
+    [InlineData("--confirm=999")]
+    [InlineData("--confirm=abc")]
+    public void ApplyConfirm_InvalidTimeout_ReturnsExitCode2(string arg)
+    {
+        string cfg = Path.Combine(_tempDir, "profiles.json");
+        var backend = new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]);
+        var runner = new CommandRunner(backend, new StubConfirmationPrompt(true));
+
+        Assert.Equal(0, runner.Execute(["save", "work", "--config", cfg]).ExitCode);
+        var res = runner.Execute(["apply", "work", arg, "--config", cfg]);
+        Assert.Equal(2, res.ExitCode);
+    }
+
+    [Fact]
+    public void ApplyConfirm_RollbackFailure_ReturnsExitCode1()
+    {
+        string cfg = Path.Combine(_tempDir, "profiles.json");
+        var backend = new FailOnSecondApplyBackend([MockDisplayBackend.PrimaryMonitor()]);
+        var runner = new CommandRunner(backend, new StubConfirmationPrompt(false));
+
+        Assert.Equal(0, runner.Execute(["save", "work", "--config", cfg]).ExitCode);
+        var res = runner.Execute(["apply", "work", "--confirm", "5", "--config", cfg]);
+
+        Assert.Equal(1, res.ExitCode);
+        Assert.Contains("Failed to revert", res.Error);
+    }
+
+    [Fact]
+    public void ShortcutWithIcon_SucceedsAndCreatesFile()
+    {
+        string cfg = Path.Combine(_tempDir, "profiles.json");
+        var backend = new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]);
+        var runner = new CommandRunner(backend);
+
+        Assert.Equal(0, runner.Execute(["save", "work", "--config", cfg]).ExitCode);
+        var res = runner.Execute(["shortcut", "work", "--out", _tempDir, "--name", "WorkIcon", "--icon", "shell32.dll,15", "--config", cfg]);
+
+        Assert.Equal(0, res.ExitCode);
+        Assert.True(File.Exists(Path.Combine(_tempDir, "WorkIcon.lnk")));
+    }
+
+    private sealed class StubConfirmationPrompt(bool result) : IConfirmationPrompt
+    {
+        public List<int> Timeouts { get; } = [];
+
+        public bool Confirm(int timeoutSeconds, string description)
+        {
+            Timeouts.Add(timeoutSeconds);
+            return result;
+        }
+    }
+
+    private sealed class FailOnSecondApplyBackend(IReadOnlyList<DisplayInfo> displays) : DispCtl.Core.Backend.IDisplayBackend
+    {
+        private int _calls;
+        public IReadOnlyList<DisplayInfo> QueryDisplays() => displays;
+        public BackendResult ApplyTopology(IReadOnlyList<PlannedDisplay> activeDisplays, bool dryRun)
+        {
+            _calls++;
+            return _calls == 1
+                ? new BackendResult { Success = true, Win32Error = 0, Message = "ok" }
+                : new BackendResult { Success = false, Win32Error = 31, Message = "revert failed" };
+        }
+    }
+
     private sealed class ThrowingBackend : DispCtl.Core.Backend.IDisplayBackend
     {
         public IReadOnlyList<DisplayInfo> QueryDisplays() => throw new InvalidOperationException("boom");

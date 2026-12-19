@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using DispCtl.Core.Interop;
 
@@ -44,17 +45,74 @@ public static class ShortcutCreator
         return File.Exists(launcherPath) ? launcherPath : cliPath;
     }
 
+    /// <summary>
+    /// Parses an icon specification such as "C:\Icons\game.ico", "shell32.dll,15",
+    /// "shell32.dll,-16", or "%SystemRoot%\System32\imageres.dll,109".
+    /// </summary>
+    public static (string IconPath, int IconIndex) ParseIconSpec(string iconSpec)
+    {
+        ArgumentNullException.ThrowIfNull(iconSpec);
+        ValidateNoControlChars(iconSpec, nameof(iconSpec));
+
+        string trimmed = iconSpec.Trim();
+        if (trimmed.Length == 0)
+        {
+            throw new ArgumentException("Icon specification cannot be empty.", nameof(iconSpec));
+        }
+
+        string rawPath = trimmed;
+        int iconIndex = 0;
+
+        int commaIdx = trimmed.LastIndexOf(',');
+        if (commaIdx >= 0)
+        {
+            rawPath = trimmed[..commaIdx].Trim();
+            string rawIndex = trimmed[(commaIdx + 1)..].Trim();
+            if (!int.TryParse(rawIndex, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out iconIndex))
+            {
+                throw new ArgumentException($"Invalid icon index '{rawIndex}' in '{iconSpec}'. Expected an integer.", nameof(iconSpec));
+            }
+        }
+
+        if (rawPath.Length == 0)
+        {
+            throw new ArgumentException($"Icon path cannot be empty in '{iconSpec}'.", nameof(iconSpec));
+        }
+
+        string expanded = Environment.ExpandEnvironmentVariables(rawPath);
+        string resolvedPath;
+        if (Path.IsPathRooted(expanded) || expanded.Contains('\\') || expanded.Contains('/'))
+        {
+            resolvedPath = Path.GetFullPath(expanded);
+        }
+        else
+        {
+            string candidate = Path.GetFullPath(expanded);
+            resolvedPath = File.Exists(candidate) ? candidate : expanded;
+        }
+
+        return (resolvedPath, iconIndex);
+    }
+
     public static string CreateProfileShortcut(
         string profileName,
         string? outputDir = null,
         string? shortcutTitle = null,
         string? explicitConfigPath = null,
-        string? exeDir = null)
+        string? exeDir = null,
+        string? iconSpec = null)
     {
         ValidateNoControlChars(profileName, nameof(profileName));
         if (string.IsNullOrWhiteSpace(profileName))
         {
             throw new ArgumentException("Profile name cannot be empty.", nameof(profileName));
+        }
+
+        string? iconPath = null;
+        int iconIndex = 0;
+        if (!string.IsNullOrWhiteSpace(iconSpec))
+        {
+            (iconPath, iconIndex) = ParseIconSpec(iconSpec);
         }
 
         string dir = Path.GetFullPath(exeDir ?? AppContext.BaseDirectory);
@@ -90,7 +148,9 @@ public static class ShortcutCreator
             targetPath,
             args,
             workingDir,
-            $"Switch displays to profile '{profileName}' using dispctl");
+            $"Switch displays to profile '{profileName}' using dispctl",
+            iconPath,
+            iconIndex);
 
         return shortcutPath;
     }

@@ -2,5 +2,8 @@
   <PropertyGroup>
     <RootNamespace>DispCtl.Core</RootNamespace>
     <AssemblyName>DispCtl.Core</AssemblyName>
+    <IsAotCompatible>true</IsAotCompatible>
+    <IsTrimmable>true</IsTrimmable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 </Project>

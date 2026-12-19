@@ -4,6 +4,8 @@
     <AssemblyName>dispctl</AssemblyName>
     <Product>dispctl</Product>
     <Description>Native Windows CCD display profile switcher and CLI</Description>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
   </PropertyGroup>
 
   <ItemGroup>

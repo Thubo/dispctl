@@ -12,12 +12,12 @@ string logPath = Path.Combine(logDir, "last_run.log");
 
 try
 {
-    var runner = new CommandRunner(new Win32CcdBackend());
+    var runner = new CommandRunner(new Win32CcdBackend(), new MessageBoxConfirmationPrompt());
     var result = runner.Execute(args);
 
     WriteLog(logPath, utf8NoBom, args, result.ExitCode, result.Output, result.Error);
 
-    if (result.ExitCode != 0)
+    if (result.ExitCode != 0 && result.ExitCode != CommandRunner.RevertedExitCode)
     {
         string body = string.IsNullOrWhiteSpace(result.Error)
             ? $"dispctl exited with code {result.ExitCode}."
@@ -62,5 +62,28 @@ static void WriteLog(string path, Encoding encoding, string[] args, int exitCode
     catch
     {
         // Logging must never crash the shortcut launcher.
+    }
+}
+
+file sealed class MessageBoxConfirmationPrompt : IConfirmationPrompt
+{
+    public bool Confirm(int timeoutSeconds, string description)
+    {
+        uint flags =
+            CcdNative.MB_YESNO |
+            CcdNative.MB_ICONQUESTION |
+            CcdNative.MB_DEFBUTTON2 |
+            CcdNative.MB_SETFOREGROUND |
+            CcdNative.MB_TOPMOST;
+
+        int response = CcdNative.MessageBoxTimeoutW(
+            IntPtr.Zero,
+            $"Keep these display settings?\n\n{description}\n\nReverting automatically in {timeoutSeconds} seconds.",
+            "dispctl - Confirm Display Settings",
+            flags,
+            0,
+            checked((uint)timeoutSeconds * 1000u));
+
+        return response == CcdNative.IDYES;
     }
 }

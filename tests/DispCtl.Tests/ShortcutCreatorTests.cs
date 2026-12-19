@@ -109,6 +109,58 @@ public sealed class ShortcutCreatorTests : IDisposable
         Assert.Equal(linkedCli, ShortcutCreator.ResolveTargetExecutable(pkgDir, linksDir));
     }
 
+    [Theory]
+    [InlineData("shell32.dll,15", "shell32.dll", 15)]
+    [InlineData("shell32.dll,-16", "shell32.dll", -16)]
+    public void ParseIconSpec_HandlesDllAndIndices(string input, string expectedPath, int expectedIndex)
+    {
+        var (path, index) = ShortcutCreator.ParseIconSpec(input);
+        Assert.Equal(expectedPath, path);
+        Assert.Equal(expectedIndex, index);
+    }
+
+    [Fact]
+    public void ParseIconSpec_ExpandsEnvVarsAndResolvesPaths()
+    {
+        string icoPath = Path.Combine(_tempDir, "custom.ico");
+        File.WriteAllText(icoPath, string.Empty);
+
+        var (plainPath, plainIdx) = ShortcutCreator.ParseIconSpec(icoPath);
+        Assert.Equal(Path.GetFullPath(icoPath), plainPath);
+        Assert.Equal(0, plainIdx);
+
+        var (envPath, envIdx) = ShortcutCreator.ParseIconSpec(@"%SystemRoot%\System32\imageres.dll,109");
+        Assert.Equal(Path.GetFullPath(Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\imageres.dll")), envPath);
+        Assert.Equal(109, envIdx);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(",15")]
+    [InlineData("shell32.dll,abc")]
+    [InlineData("bad\npath.ico")]
+    [InlineData("bad\0path.ico")]
+    public void ParseIconSpec_RejectsInvalidSpecs(string input)
+    {
+        Assert.Throws<ArgumentException>(() => ShortcutCreator.ParseIconSpec(input));
+    }
+
+    [Fact]
+    public void CreateProfileShortcut_WithCustomIcon_CreatesValidLnkFile()
+    {
+        File.WriteAllText(Path.Combine(_tempDir, "dispctlw.exe"), string.Empty);
+        string created = ShortcutCreator.CreateProfileShortcut(
+            "my_config",
+            _tempDir,
+            "My Config Icon",
+            exeDir: _tempDir,
+            iconSpec: "shell32.dll,15");
+
+        Assert.True(File.Exists(created));
+        Assert.Equal(".lnk", Path.GetExtension(created));
+    }
+
     public void Dispose()
     {
         try
