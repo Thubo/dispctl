@@ -83,7 +83,7 @@ dispctl shortcut my_config --name "My Config"
 | `dispctl apply <profile> [--dry-run] [--confirm [seconds]] [--force] [--config <path>]` | Validate or apply a saved profile atomically via CCD (optional auto-revert safety timer). |
 | `dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>] [--primary] [--enable\|--disable] [--rotation <0\|90\|180\|270>] [--hdr <on\|off>] [--scale <percent>] [--dry-run] [--confirm [seconds]] [--force] [--config <path>]` | Apply an ad-hoc change to a single display without editing a profile. |
 | `dispctl shortcut <profile> [--out <dir>] [--name <title>] [--icon <path[,index]>] [--config <path>]` | Create a Windows `.lnk` shortcut pointing to `dispctlw.exe`, with an optional custom icon. |
-| `dispctl diag [--out <path>] [--json] [--config <path>]` | Generate a privacy-safe diagnostic report (OS, displays, config, raw CCD paths/modes, HDR/DPI probes, supported GDI modes, and recent log tail). |
+| `dispctl diag [--out <path>] [--json] [--config <path>]` | Generate a privacy-safe diagnostic report (OS, displays, config, raw CCD paths/modes, HDR/DPI probes, supported GDI modes, DXGI output mode counts, and recent log tail). |
 | `dispctl --version` | Print the version. |
 | `dispctl --help` | Print CLI usage. |
 

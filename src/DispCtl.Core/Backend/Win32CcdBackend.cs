@@ -7,8 +7,9 @@ using DispCtl.Core.Models;
 namespace DispCtl.Core.Backend;
 
 /// <summary>
-/// Native Windows 10/11 display backend using the CCD (QueryDisplayConfig / SetDisplayConfig) API,
-/// with dynamic ChangeDisplaySettingsEx post-apply refresh-rate verification when needed.
+/// Native Windows 10/11 display backend using pure CCD (QueryDisplayConfig / SetDisplayConfig)
+/// with DXGI exact rational refresh-rate lookup. Never calls ChangeDisplaySettingsEx(flags=0),
+/// avoiding Windows 11/NVIDIA DXGI output mode-list corruption.
 /// </summary>
 public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
 {
@@ -160,83 +161,16 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
 
         var (allPaths, _) = QueryAllPaths();
         var templates = SelectPreferredPaths(allPaths);
+        var dxgiOutputs = DxgiNative.QueryOutputs();
         var details = new List<string>();
 
-        var newPaths = new CcdNative.DISPLAYCONFIG_PATH_INFO[activeDisplays.Count];
-        var newModes = new CcdNative.DISPLAYCONFIG_MODE_INFO[activeDisplays.Count];
-        var usedSourcesByAdapter = new Dictionary<(uint Low, int High), HashSet<uint>>();
-
-        for (int i = 0; i < activeDisplays.Count; i++)
+        if (!BuildPathAndModeArrays(activeDisplays, templates, dxgiOutputs, out var newPaths, out var newModes, out string? missingError))
         {
-            var planned = activeDisplays[i];
-            if (!templates.TryGetValue(planned.Display.TargetKey, out var path))
+            return new BackendResult
             {
-                return new BackendResult
-                {
-                    Success = false,
-                    Win32Error = CcdNative.ERROR_INVALID_PARAMETER,
-                    Message = $"Display target '{planned.Display.DisplayLabel}' is no longer available in Windows CCD."
-                };
-            }
-
-            var adapterKey = (path.sourceInfo.adapterId.LowPart, path.sourceInfo.adapterId.HighPart);
-            if (!usedSourcesByAdapter.TryGetValue(adapterKey, out var usedSources))
-            {
-                usedSources = [];
-                usedSourcesByAdapter[adapterKey] = usedSources;
-            }
-
-            // Preserve the current source ID if unused on this adapter; otherwise pick the next free ID.
-            uint originalSourceId = path.sourceInfo.id;
-            uint sourceId = originalSourceId;
-            bool reassigned = false;
-            if (!usedSources.Add(sourceId))
-            {
-                reassigned = true;
-                sourceId = 0;
-                while (!usedSources.Add(sourceId))
-                {
-                    sourceId++;
-                }
-            }
-
-            path.flags = CcdNative.DISPLAYCONFIG_PATH_ACTIVE;
-            path.sourceInfo.id = sourceId;
-            path.sourceInfo.modeInfoIdx = (uint)i;
-            path.sourceInfo.statusFlags = 0;
-
-            path.targetInfo.modeInfoIdx = CcdNative.DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
-            path.targetInfo.statusFlags = 0;
-            path.targetInfo.rotation = CcdNative.DegreesToCcdRotation(planned.Rotation);
-            path.targetInfo.scaling = CcdNative.DISPLAYCONFIG_SCALING_IDENTITY;
-            path.targetInfo.refreshRate = ResolveTargetRefreshRate(planned);
-            path.targetInfo.scanLineOrdering = CcdNative.DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
-
-            if (DebugSink is not null)
-            {
-                string srcNote = reassigned ? $"reassigned from {originalSourceId}" : "kept";
-                string hdrNote = planned.Hdr.HasValue ? (planned.Hdr.Value ? "on" : "off") : "-";
-                string scaleNote = planned.ScalePercent.HasValue
-                    ? string.Create(CultureInfo.InvariantCulture, $"{planned.ScalePercent.Value}%")
-                    : "-";
-                Trace(string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"  plan[{i}] '{planned.Display.DisplayLabel}' luid={planned.Display.AdapterHighPart}:{planned.Display.AdapterLowPart} tgt={planned.Display.TargetId} src={sourceId} ({srcNote}) {planned.Width}x{planned.Height}@{path.targetInfo.refreshRate.Numerator}/{path.targetInfo.refreshRate.Denominator}Hz pos=({planned.X},{planned.Y}) rot={planned.Rotation}deg hdr={hdrNote} scale={scaleNote}"));
-            }
-
-            newPaths[i] = path;
-            newModes[i] = new CcdNative.DISPLAYCONFIG_MODE_INFO
-            {
-                infoType = CcdNative.DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
-                id = sourceId,
-                adapterId = path.sourceInfo.adapterId,
-                sourceMode = new CcdNative.DISPLAYCONFIG_SOURCE_MODE
-                {
-                    width = planned.Width,
-                    height = planned.Height,
-                    pixelFormat = CcdNative.DISPLAYCONFIG_PIXELFORMAT_32BPP,
-                    position = new CcdNative.POINTL { x = planned.X, y = planned.Y }
-                }
+                Success = false,
+                Win32Error = CcdNative.ERROR_INVALID_PARAMETER,
+                Message = missingError!
             };
         }
 
@@ -281,10 +215,11 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
 
         details.Add("SetDisplayConfig(SDC_APPLY) succeeded.");
 
-        // Post-apply refresh verification: some drivers ignore integer refresh overrides inside
-        // SetDisplayConfig when transitioning between modes; polish dynamically via ChangeDisplaySettingsEx(flags=0).
+        // Post-apply refresh verification via pure CCD: if a newly woken monitor came up at a default
+        // refresh rate (or integer fallback differed), look up its exact DXGI rational timing and issue
+        // a second SetDisplayConfig(SDC_APPLY) instead of legacy ChangeDisplaySettingsEx(flags=0).
         var afterDisplays = QueryDisplays();
-        bool polishedAny = false;
+        bool needsRefreshPass = false;
         foreach (var planned in activeDisplays)
         {
             if (planned.RefreshHz <= 0)
@@ -293,7 +228,7 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
             }
 
             var actual = afterDisplays.FirstOrDefault(d => d.TargetKey == planned.Display.TargetKey);
-            if (actual is null || !actual.IsActive || string.IsNullOrWhiteSpace(actual.GdiDeviceName))
+            if (actual is null || !actual.IsActive)
             {
                 continue;
             }
@@ -302,32 +237,71 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
             {
                 Trace(string.Create(
                     CultureInfo.InvariantCulture,
-                    $"Post-apply refresh check '{planned.Display.DisplayLabel}': actual={actual.RefreshHz:0.##}Hz vs target={planned.RefreshHz:0.##}Hz"));
+                    $"Post-apply refresh check '{planned.Display.DisplayLabel}': actual={actual.RefreshHz:0.###}Hz vs target={planned.RefreshHz:0.###}Hz"));
             }
 
-            if (Math.Abs(actual.RefreshHz - planned.RefreshHz) <= 1.5)
+            if (Math.Abs(actual.RefreshHz - planned.RefreshHz) > 1.5)
             {
-                continue;
+                needsRefreshPass = true;
             }
+        }
 
-            polishedAny = true;
-            var (polishRc, polishMsg) = PolishRefreshRateDynamic(actual.GdiDeviceName, planned.Width, planned.Height, planned.RefreshHz);
-            if (DebugSink is not null)
+        bool polishedAny = false;
+        if (needsRefreshPass)
+        {
+            var postDxgi = DxgiNative.QueryOutputs();
+            var (postPaths, _) = QueryAllPaths();
+            var postTemplates = SelectPreferredPaths(postPaths);
+
+            var updatedPlanned = activeDisplays.Select(p =>
             {
-                Trace(string.Create(CultureInfo.InvariantCulture, $"Dynamic polish -> rc={polishRc}: {polishMsg}"));
-            }
-            details.Add(polishMsg);
-            if (polishRc != 0)
+                var live = afterDisplays.FirstOrDefault(d => d.TargetKey == p.Display.TargetKey);
+                return live is not null ? p with { Display = live } : p;
+            }).ToList();
+
+            if (!BuildPathAndModeArrays(updatedPlanned, postTemplates, postDxgi, out var retryPaths, out var retryModes, out string? retryMissing))
             {
                 return new BackendResult
                 {
                     Success = false,
-                    Win32Error = polishRc,
-                    Message = string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"Topology applied, but failed to set {planned.Display.DisplayLabel} to {planned.RefreshHz:0.##} Hz: {polishMsg}"),
+                    Win32Error = CcdNative.ERROR_INVALID_PARAMETER,
+                    Message = $"Topology applied, but failed to prepare CCD refresh refinement: {retryMissing}",
                     Details = details
                 };
+            }
+
+            var retrySw = Stopwatch.StartNew();
+            int retryRc = CcdNative.SetDisplayConfig((uint)retryPaths.Length, retryPaths, (uint)retryModes.Length, retryModes, flags);
+            retrySw.Stop();
+
+            string retryMsg = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Pure-CCD refresh refinement SetDisplayConfig(SDC_APPLY) -> rc={retryRc} ({retrySw.ElapsedMilliseconds}ms)");
+            Trace(retryMsg);
+            details.Add(retryMsg);
+
+            if (retryRc != CcdNative.ERROR_SUCCESS)
+            {
+                return new BackendResult
+                {
+                    Success = false,
+                    Win32Error = retryRc,
+                    Message = $"Topology applied, but pure-CCD refresh refinement failed: {CcdNative.FormatWin32Error(retryRc)}",
+                    Details = details
+                };
+            }
+
+            polishedAny = true;
+        }
+
+        if (DebugSink is not null)
+        {
+            var finalDxgi = DxgiNative.QueryOutputs();
+            foreach (var o in finalDxgi)
+            {
+                Trace(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Post-apply DXGI '{o.DeviceName}' attached={o.AttachedToDesktop} modes={o.ModeCountRgba} hr=0x{o.QueryHr:X8}"));
             }
         }
 
@@ -419,7 +393,95 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
         return selected;
     }
 
-    private static CcdNative.DISPLAYCONFIG_RATIONAL ResolveTargetRefreshRate(PlannedDisplay planned)
+    private bool BuildPathAndModeArrays(
+        IReadOnlyList<PlannedDisplay> activeDisplays,
+        Dictionary<DisplayTargetKey, CcdNative.DISPLAYCONFIG_PATH_INFO> templates,
+        IReadOnlyList<DxgiOutputSnapshot> dxgiOutputs,
+        out CcdNative.DISPLAYCONFIG_PATH_INFO[] newPaths,
+        out CcdNative.DISPLAYCONFIG_MODE_INFO[] newModes,
+        out string? missingError)
+    {
+        newPaths = new CcdNative.DISPLAYCONFIG_PATH_INFO[activeDisplays.Count];
+        newModes = new CcdNative.DISPLAYCONFIG_MODE_INFO[activeDisplays.Count];
+        var usedSourcesByAdapter = new Dictionary<(uint Low, int High), HashSet<uint>>();
+
+        for (int i = 0; i < activeDisplays.Count; i++)
+        {
+            var planned = activeDisplays[i];
+            if (!templates.TryGetValue(planned.Display.TargetKey, out var path))
+            {
+                missingError = $"Display target '{planned.Display.DisplayLabel}' is no longer available in Windows CCD.";
+                return false;
+            }
+
+            var adapterKey = (path.sourceInfo.adapterId.LowPart, path.sourceInfo.adapterId.HighPart);
+            if (!usedSourcesByAdapter.TryGetValue(adapterKey, out var usedSources))
+            {
+                usedSources = [];
+                usedSourcesByAdapter[adapterKey] = usedSources;
+            }
+
+            // Preserve the current source ID if unused on this adapter; otherwise pick the next free ID.
+            uint originalSourceId = path.sourceInfo.id;
+            uint sourceId = originalSourceId;
+            bool reassigned = false;
+            if (!usedSources.Add(sourceId))
+            {
+                reassigned = true;
+                sourceId = 0;
+                while (!usedSources.Add(sourceId))
+                {
+                    sourceId++;
+                }
+            }
+
+            path.flags = CcdNative.DISPLAYCONFIG_PATH_ACTIVE;
+            path.sourceInfo.id = sourceId;
+            path.sourceInfo.modeInfoIdx = (uint)i;
+            path.sourceInfo.statusFlags = 0;
+
+            path.targetInfo.modeInfoIdx = CcdNative.DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+            path.targetInfo.statusFlags = 0;
+            path.targetInfo.rotation = CcdNative.DegreesToCcdRotation(planned.Rotation);
+            path.targetInfo.scaling = CcdNative.DISPLAYCONFIG_SCALING_IDENTITY;
+            path.targetInfo.refreshRate = ResolveTargetRefreshRate(planned, dxgiOutputs);
+            path.targetInfo.scanLineOrdering = CcdNative.DISPLAYCONFIG_SCANLINE_ORDERING_PROGRESSIVE;
+
+            if (DebugSink is not null)
+            {
+                string srcNote = reassigned ? $"reassigned from {originalSourceId}" : "kept";
+                string hdrNote = planned.Hdr.HasValue ? (planned.Hdr.Value ? "on" : "off") : "-";
+                string scaleNote = planned.ScalePercent.HasValue
+                    ? string.Create(CultureInfo.InvariantCulture, $"{planned.ScalePercent.Value}%")
+                    : "-";
+                Trace(string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"  plan[{i}] '{planned.Display.DisplayLabel}' luid={planned.Display.AdapterHighPart}:{planned.Display.AdapterLowPart} tgt={planned.Display.TargetId} src={sourceId} ({srcNote}) {planned.Width}x{planned.Height}@{path.targetInfo.refreshRate.Numerator}/{path.targetInfo.refreshRate.Denominator}Hz pos=({planned.X},{planned.Y}) rot={planned.Rotation}deg hdr={hdrNote} scale={scaleNote}"));
+            }
+
+            newPaths[i] = path;
+            newModes[i] = new CcdNative.DISPLAYCONFIG_MODE_INFO
+            {
+                infoType = CcdNative.DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE,
+                id = sourceId,
+                adapterId = path.sourceInfo.adapterId,
+                sourceMode = new CcdNative.DISPLAYCONFIG_SOURCE_MODE
+                {
+                    width = planned.Width,
+                    height = planned.Height,
+                    pixelFormat = CcdNative.DISPLAYCONFIG_PIXELFORMAT_32BPP,
+                    position = new CcdNative.POINTL { x = planned.X, y = planned.Y }
+                }
+            };
+        }
+
+        missingError = null;
+        return true;
+    }
+
+    private static CcdNative.DISPLAYCONFIG_RATIONAL ResolveTargetRefreshRate(
+        PlannedDisplay planned,
+        IReadOnlyList<DxgiOutputSnapshot> dxgiOutputs)
     {
         if (planned.RefreshHz <= 0)
         {
@@ -437,69 +499,28 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
             };
         }
 
+        if (!string.IsNullOrWhiteSpace(planned.Display.GdiDeviceName) &&
+            DxgiNative.TryFindExactRefreshRate(
+                dxgiOutputs,
+                planned.Display.GdiDeviceName,
+                planned.Width,
+                planned.Height,
+                planned.RefreshHz,
+                out uint dxgiNum,
+                out uint dxgiDen))
+        {
+            return new CcdNative.DISPLAYCONFIG_RATIONAL
+            {
+                Numerator = dxgiNum,
+                Denominator = dxgiDen
+            };
+        }
+
         return new CcdNative.DISPLAYCONFIG_RATIONAL
         {
             Numerator = (uint)Math.Round(planned.RefreshHz),
             Denominator = 1
         };
-    }
-
-    private static (int ExitCode, string Message) PolishRefreshRateDynamic(string gdiDeviceName, uint width, uint height, double targetHz)
-    {
-        var current = CreateDevMode();
-        if (!CcdNative.EnumDisplaySettingsEx(gdiDeviceName, CcdNative.ENUM_CURRENT_SETTINGS, ref current, 0))
-        {
-            return (-1, $"EnumDisplaySettingsEx failed for {gdiDeviceName}.");
-        }
-
-        uint targetWidth = width > 0 ? width : current.dmPelsWidth;
-        uint targetHeight = height > 0 ? height : current.dmPelsHeight;
-        uint bestFreq = 0;
-        double bestDiff = double.MaxValue;
-
-        for (int modeIdx = 0; modeIdx < MaxEnumeratedGdiModes; modeIdx++)
-        {
-            var mode = CreateDevMode();
-            if (!CcdNative.EnumDisplaySettingsEx(gdiDeviceName, modeIdx, ref mode, 0))
-            {
-                break;
-            }
-
-            if (mode.dmPelsWidth != targetWidth || mode.dmPelsHeight != targetHeight)
-            {
-                continue;
-            }
-
-            if (mode.dmBitsPerPel != 0 && current.dmBitsPerPel != 0 && mode.dmBitsPerPel != current.dmBitsPerPel)
-            {
-                continue;
-            }
-
-            double diff = Math.Abs(mode.dmDisplayFrequency - targetHz);
-            if (diff <= 1.5 && diff < bestDiff)
-            {
-                bestDiff = diff;
-                bestFreq = mode.dmDisplayFrequency;
-            }
-        }
-
-        if (bestFreq == 0)
-        {
-            return (-1, string.Create(
-                CultureInfo.InvariantCulture,
-                $"No supported {targetWidth}x{targetHeight} mode found near {targetHz:0.##} Hz on {gdiDeviceName}."));
-        }
-
-        current.dmPelsWidth = targetWidth;
-        current.dmPelsHeight = targetHeight;
-        current.dmDisplayFrequency = bestFreq;
-        current.dmFields = CcdNative.DM_PELSWIDTH | CcdNative.DM_PELSHEIGHT | CcdNative.DM_DISPLAYFREQUENCY;
-
-        // flags = 0 (dynamic) avoids Windows 11 rejecting CDS_UPDATEREGISTRY when no legacy registry entry exists.
-        int rc = CcdNative.ChangeDisplaySettingsEx(gdiDeviceName, ref current, IntPtr.Zero, 0, IntPtr.Zero);
-        return rc == 0
-            ? (0, string.Create(CultureInfo.InvariantCulture, $"Adjusted {gdiDeviceName} refresh rate dynamically to {bestFreq} Hz (rc=0)."))
-            : (rc, string.Create(CultureInfo.InvariantCulture, $"ChangeDisplaySettingsEx({gdiDeviceName}, {bestFreq} Hz, dynamic) returned {rc}."));
     }
 
     private static CcdNative.DEVMODE CreateDevMode() => new()
@@ -564,6 +585,22 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
         }
 
         var preferred = SelectPreferredPaths(paths);
+        var dxgiSnapshots = DxgiNative.QueryOutputs();
+        var dxgiDiagnostics = dxgiSnapshots.Select(o => new DxgiOutputDiagnostic
+        {
+            AdapterDescription = o.AdapterDescription,
+            AdapterLowPart = o.AdapterLowPart,
+            AdapterHighPart = o.AdapterHighPart,
+            DeviceName = o.DeviceName,
+            AttachedToDesktop = o.AttachedToDesktop,
+            Left = o.Left,
+            Top = o.Top,
+            Width = Math.Max(0, o.Right - o.Left),
+            Height = Math.Max(0, o.Bottom - o.Top),
+            ModeCountRgba = o.ModeCountRgba,
+            QueryHr = o.QueryHr
+        }).ToList();
+
         var probes = new List<DisplayProbeInfo>(preferred.Count);
         foreach (var path in preferred.Values)
         {
@@ -582,6 +619,10 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
                 ? EnumerateSupportedGdiModes(gdiName)
                 : [];
 
+            var dxgiMatch = !string.IsNullOrWhiteSpace(gdiName)
+                ? dxgiDiagnostics.FirstOrDefault(o => string.Equals(o.DeviceName, gdiName, StringComparison.OrdinalIgnoreCase))
+                : null;
+
             probes.Add(new DisplayProbeInfo
             {
                 TargetId = path.targetInfo.id,
@@ -599,6 +640,8 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
                 ResolvedScalePercent = dpiRc == CcdNative.ERROR_SUCCESS
                     ? CcdNative.ResolveDpiPercent(dpiReq.minScaleRel, dpiReq.curScaleRel)
                     : null,
+                DxgiModeCount = dxgiMatch?.ModeCountRgba,
+                DxgiQueryHr = dxgiMatch?.QueryHr,
                 SupportedGdiModes = supportedModes
             });
         }
@@ -609,7 +652,8 @@ public sealed class Win32CcdBackend : IDisplayBackend, IDiagnosticDisplayBackend
             TotalRawModes = modes.Length,
             RawPaths = rawPaths,
             RawModes = rawModes,
-            Probes = probes
+            Probes = probes,
+            DxgiOutputs = dxgiDiagnostics
         };
     }
 

@@ -337,7 +337,7 @@ When reporting an issue on GitHub or diagnosing why a monitor, refresh rate, HDR
    ```powershell
    dispctl diag --out dispctl-diag.txt
    ```
-   Pass `--json` for structured output. The report includes your Windows version, runtime, active/detached displays, `profiles.json` summary, raw CCD paths/modes, HDR/DPI query return codes, supported GDI modes, and the tail of `last_run.log`. User profile paths (`%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%`) are automatically masked as `<LOCALAPPDATA>`, `<APPDATA>`, and `<USERPROFILE>` so your username is not exposed.
+   Pass `--json` for structured output. The report includes your Windows version, runtime, active/detached displays, `profiles.json` summary, raw CCD paths/modes, HDR/DPI query return codes, supported GDI modes, DXGI output mode counts (to flag DirectX/DXGI mode-enumeration mismatches), and the tail of `last_run.log`. User profile paths (`%LOCALAPPDATA%`, `%APPDATA%`, `%USERPROFILE%`) are automatically masked as `<LOCALAPPDATA>`, `<APPDATA>`, and `<USERPROFILE>` so your username is not exposed.
 3. **Reproduce a failing command with verbose trace logging**:
    ```powershell
    dispctl apply my_config --verbose --log debug.log

@@ -86,12 +86,73 @@ public sealed class DiagnosticServiceTests : IDisposable
         Assert.Contains("[Displays]", text);
         Assert.Contains("[Config]", text);
         Assert.Contains("[Backend Probes]", text);
+        Assert.Contains("[DXGI Outputs]", text);
+        Assert.Contains("DXGI: modes=24 hr=0x00000000", text);
         Assert.Contains("[Raw CCD Paths]", text);
         Assert.Contains("[Raw CCD Modes]", text);
         Assert.Contains("[Recent Log]", text);
         Assert.Contains("143.98 Hz", text);
         Assert.Contains("rot=0deg", text);
         Assert.DoesNotContain("°", text);
+    }
+
+    [Fact]
+    public void FormatText_FlagsGdiDxgiMismatchWarning_WhenActiveOutputHasZeroDxgiModes()
+    {
+        var report = new DiagnosticReport
+        {
+            ToolVersion = CommandRunner.Version,
+            GeneratedAtUtc = "2026-12-20T00:00:00.000Z",
+            Environment = new EnvironmentDiagnostics
+            {
+                OsDescription = "Windows 11",
+                OsVersion = "10.0.26300.0",
+                OsArchitecture = "X64",
+                ProcessArchitecture = "X64",
+                FrameworkDescription = ".NET 8",
+                ProcessName = "dispctl.exe"
+            },
+            Displays = [MockDisplayBackend.PrimaryMonitor()],
+            Config = new ConfigDiagnostics { ResolvedPath = "<APPDATA>\\dispctl\\profiles.json", Exists = false },
+            Backend = new BackendDiagnostics
+            {
+                TotalRawPaths = 0,
+                TotalRawModes = 0,
+                RawPaths = [],
+                RawModes = [],
+                DxgiOutputs =
+                [
+                    new DxgiOutputDiagnostic
+                    {
+                        AdapterDescription = "Test GPU",
+                        DeviceName = @"\\.\DISPLAY1",
+                        AttachedToDesktop = true,
+                        Width = 2560,
+                        Height = 1440,
+                        ModeCountRgba = 0,
+                        QueryHr = 0
+                    }
+                ],
+                Probes =
+                [
+                    new DisplayProbeInfo
+                    {
+                        TargetId = 101,
+                        SourceId = 0,
+                        DisplayLabel = "ACME-27Q",
+                        GdiDeviceName = @"\\.\DISPLAY1",
+                        IsActive = true,
+                        DxgiModeCount = 0,
+                        DxgiQueryHr = 0,
+                        SupportedGdiModes = ["2560x1440 @ 60, 144 Hz"]
+                    }
+                ]
+            }
+        };
+
+        string text = DiagnosticService.FormatText(report);
+        Assert.Contains("[WARNING: GDI/DXGI mismatch - 0 DXGI modes]", text);
+        Assert.Contains("modesRgba=0", text);
     }
 
     [Fact]

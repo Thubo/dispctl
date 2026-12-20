@@ -64,6 +64,21 @@ internal sealed class MockDisplayBackend(IReadOnlyList<DisplayInfo> displays) : 
             PixelFormat = 4
         }).ToList();
 
+        var dxgiOutputs = Displays.Where(d => d.IsActive).Select(d => new DxgiOutputDiagnostic
+        {
+            AdapterDescription = "Mock GPU",
+            AdapterLowPart = d.AdapterLowPart,
+            AdapterHighPart = d.AdapterHighPart,
+            DeviceName = d.GdiDeviceName,
+            AttachedToDesktop = true,
+            Left = d.PositionX,
+            Top = d.PositionY,
+            Width = (int)d.Width,
+            Height = (int)d.Height,
+            ModeCountRgba = 24,
+            QueryHr = 0
+        }).ToList();
+
         var probes = Displays.Select(d => new DisplayProbeInfo
         {
             TargetId = d.TargetId,
@@ -79,6 +94,8 @@ internal sealed class MockDisplayBackend(IReadOnlyList<DisplayInfo> displays) : 
             DpiCurRel = 0,
             DpiMaxRel = 4,
             ResolvedScalePercent = d.ScalePercent ?? 100,
+            DxgiModeCount = d.IsActive ? 24 : null,
+            DxgiQueryHr = d.IsActive ? 0 : null,
             SupportedGdiModes = d.IsActive ? [$"{d.Width}x{d.Height} @ 60, 120 Hz"] : []
         }).ToList();
 
@@ -88,7 +105,8 @@ internal sealed class MockDisplayBackend(IReadOnlyList<DisplayInfo> displays) : 
             TotalRawModes = rawModes.Count,
             RawPaths = rawPaths,
             RawModes = rawModes,
-            Probes = probes
+            Probes = probes,
+            DxgiOutputs = dxgiOutputs
         };
     }
 

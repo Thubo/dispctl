@@ -43,6 +43,22 @@ public sealed class BackendDiagnostics
     public required IReadOnlyList<RawCcdPathInfo> RawPaths { get; init; }
     public required IReadOnlyList<RawCcdModeInfo> RawModes { get; init; }
     public required IReadOnlyList<DisplayProbeInfo> Probes { get; init; }
+    public IReadOnlyList<DxgiOutputDiagnostic> DxgiOutputs { get; init; } = [];
+}
+
+public sealed class DxgiOutputDiagnostic
+{
+    public required string AdapterDescription { get; init; }
+    public uint AdapterLowPart { get; init; }
+    public int AdapterHighPart { get; init; }
+    public required string DeviceName { get; init; }
+    public bool AttachedToDesktop { get; init; }
+    public int Left { get; init; }
+    public int Top { get; init; }
+    public int Width { get; init; }
+    public int Height { get; init; }
+    public int ModeCountRgba { get; init; }
+    public int QueryHr { get; init; }
 }
 
 public sealed class RawCcdPathInfo
@@ -101,5 +117,7 @@ public sealed class DisplayProbeInfo
     public int? DpiCurRel { get; init; }
     public int? DpiMaxRel { get; init; }
     public int? ResolvedScalePercent { get; init; }
+    public int? DxgiModeCount { get; init; }
+    public int? DxgiQueryHr { get; init; }
     public required IReadOnlyList<string> SupportedGdiModes { get; init; }
 }

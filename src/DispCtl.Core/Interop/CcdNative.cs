@@ -7,7 +7,7 @@ namespace DispCtl.Core.Interop;
 
 /// <summary>
 /// P/Invoke declarations for Windows CCD (Connecting and Configuring Displays)
-/// and legacy GDI display mode APIs in user32.dll.
+/// and read-only GDI display mode enumeration APIs in user32.dll.
 /// Struct layouts match x64 Windows 10/11 SDK definitions (verified via SDC_VALIDATE).
 /// </summary>
 public static class CcdNative
@@ -64,11 +64,6 @@ public static class CcdNative
     /// Standard Windows display scaling percentages ordered by relative CCD index.
     /// </summary>
     public static readonly int[] SupportedDpiScales = [100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500];
-
-    // DEVMODE field flags
-    public const uint DM_PELSWIDTH = 0x00080000;
-    public const uint DM_PELSHEIGHT = 0x00100000;
-    public const uint DM_DISPLAYFREQUENCY = 0x00400000;
 
     // EnumDisplaySettingsEx special mode numbers
     public const int ENUM_CURRENT_SETTINGS = -1;
@@ -350,14 +345,6 @@ public static class CcdNative
         int iModeNum,
         ref DEVMODE lpDevMode,
         uint dwFlags);
-
-    [DllImport("user32.dll", EntryPoint = "ChangeDisplaySettingsExW", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    public static extern int ChangeDisplaySettingsEx(
-        string lpszDeviceName,
-        ref DEVMODE lpDevMode,
-        IntPtr hwnd,
-        uint dwflags,
-        IntPtr lParam);
 
     [DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = CharSet.Unicode, ExactSpelling = true)]
     public static extern int MessageBoxW(

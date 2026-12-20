@@ -242,6 +242,16 @@ public static class DiagnosticService
                 sb.AppendLine(
                     CultureInfo.InvariantCulture,
                     $"    DPI: rc={FmtOpt(p.DpiQueryRc)} min={FmtOpt(p.DpiMinRel)} cur={FmtOpt(p.DpiCurRel)} max={FmtOpt(p.DpiMaxRel)} resolved={(p.ResolvedScalePercent.HasValue ? $"{p.ResolvedScalePercent.Value}%" : "-")}");
+                if (p.IsActive || p.DxgiModeCount.HasValue || p.DxgiQueryHr.HasValue)
+                {
+                    string dxgiWarn = p.IsActive && p.SupportedGdiModes.Count > 0 && (p.DxgiModeCount is null or 0)
+                        ? " [WARNING: GDI/DXGI mismatch - 0 DXGI modes]"
+                        : string.Empty;
+                    string hrText = p.DxgiQueryHr.HasValue ? $"0x{p.DxgiQueryHr.Value:X8}" : "-";
+                    sb.AppendLine(
+                        CultureInfo.InvariantCulture,
+                        $"    DXGI: modes={FmtOpt(p.DxgiModeCount)} hr={hrText}{dxgiWarn}");
+                }
                 if (p.SupportedGdiModes.Count > 0)
                 {
                     sb.AppendLine("    Modes:");
@@ -249,6 +259,22 @@ public static class DiagnosticService
                     {
                         sb.AppendLine(CultureInfo.InvariantCulture, $"      {mode}");
                     }
+                }
+            }
+            sb.AppendLine();
+
+            sb.AppendLine(CultureInfo.InvariantCulture, $"[DXGI Outputs] ({report.Backend.DxgiOutputs.Count})");
+            if (report.Backend.DxgiOutputs.Count == 0)
+            {
+                sb.AppendLine("  (none)");
+            }
+            else
+            {
+                foreach (var o in report.Backend.DxgiOutputs)
+                {
+                    sb.AppendLine(
+                        CultureInfo.InvariantCulture,
+                        $"  - {o.DeviceName} adapter='{o.AdapterDescription}' luid={o.AdapterHighPart}:{o.AdapterLowPart} attached={o.AttachedToDesktop} rect=({o.Left},{o.Top},{o.Width}x{o.Height}) modesRgba={o.ModeCountRgba} hr=0x{o.QueryHr:X8}");
                 }
             }
             sb.AppendLine();
