@@ -83,4 +83,71 @@ public sealed class TrayTests
     {
         Assert.Equal(expected, DispCtl.Tray.Program.IsSafeDirectShellOpenExtension(path));
     }
+
+    [Fact]
+    public void MenuIdRanges_DoNotOverlap()
+    {
+        uint max = (uint)DispCtl.Tray.Program.MaxTrayProfiles;
+        Assert.True(DispCtl.Tray.Program.MenuIdProfileBase + max <= DispCtl.Tray.Program.MenuIdUpdateBase);
+        Assert.True(DispCtl.Tray.Program.MenuIdUpdateBase + max <= DispCtl.Tray.Program.MenuIdDeleteBase);
+        Assert.True(DispCtl.Tray.Program.MenuIdDeleteBase + max <= DispCtl.Tray.Program.MenuIdShortcutBase);
+        Assert.True(DispCtl.Tray.Program.MenuIdShortcutBase + max < DispCtl.Tray.Program.MenuIdSaveCurrent);
+    }
+
+    [Theory]
+    [InlineData("my_config", true, "my_config")]
+    [InlineData("  Work Mode  ", true, "Work Mode")]
+    [InlineData("", false, "")]
+    [InlineData("   ", false, "")]
+    [InlineData("bad\nname", false, "")]
+    [InlineData("bad\0name", false, "")]
+    public void TryNormalizeProfileName_ValidatesAndTrims(string raw, bool expectedOk, string expectedNormalized)
+    {
+        bool ok = ProfileNameDialog.TryNormalizeProfileName(raw, out string normalized, out string? error);
+        Assert.Equal(expectedOk, ok);
+        Assert.Equal(expectedNormalized, normalized);
+        if (expectedOk)
+        {
+            Assert.Null(error);
+        }
+        else
+        {
+            Assert.NotEmpty(error!);
+        }
+    }
+
+    [Fact]
+    public void TryNormalizeProfileName_RejectsTooLongNames()
+    {
+        string tooLong = new('a', ProfileNameDialog.MaxProfileNameLength + 1);
+        Assert.False(ProfileNameDialog.TryNormalizeProfileName(tooLong, out _, out string? error));
+        Assert.NotEmpty(error!);
+    }
+
+    [Fact]
+    public void StartMenuManager_CreatesDetectsAndRemovesShortcutInTempFolder()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"dispctl-sm-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string fakeExe = Path.Combine(tempDir, "dispctl-tray.exe");
+            File.WriteAllText(fakeExe, string.Empty);
+
+            Assert.False(StartMenuManager.IsEnabled(tempDir));
+            StartMenuManager.SetEnabled(true, null, tempDir, fakeExe);
+            Assert.True(StartMenuManager.IsEnabled(tempDir));
+            Assert.True(File.Exists(StartMenuManager.GetShortcutPath(tempDir)));
+
+            StartMenuManager.SetEnabled(false, null, tempDir, fakeExe);
+            Assert.False(StartMenuManager.IsEnabled(tempDir));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

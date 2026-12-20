@@ -10,6 +10,9 @@ param(
     [Parameter(Mandatory)]
     [string]$Sha256,
 
+    [ValidateSet('inno', 'zip')]
+    [string]$InstallerType = 'inno',
+
     [string]$ReleaseDate = (Get-Date -Format 'yyyy-MM-dd'),
 
     [string]$OutputDir
@@ -34,7 +37,7 @@ if (-not $Version) {
 }
 
 if ($Version -notmatch '^\d+\.\d+\.\d+([-.][A-Za-z0-9.]+)?$') {
-    throw "Invalid Version '$Version'. Expected semver format like '0.1.0'."
+    throw "Invalid Version '$Version'. Expected semver format like '0.3.0'."
 }
 
 $shaUpper = $Sha256.Trim().ToUpperInvariant()
@@ -57,7 +60,6 @@ New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
 
 $owner = $GitHubRepo.Split('/')[0]
 $repoUrl = "https://github.com/$GitHubRepo"
-$installerUrl = "$repoUrl/releases/download/v$Version/dispctl-v$Version-win-x64.zip"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 $versionYaml = @"
@@ -86,7 +88,7 @@ LicenseUrl: $repoUrl/blob/main/LICENSE
 ShortDescription: Native Windows 10/11 CCD display profile switcher and CLI
 Description: |-
   dispctl is a lightweight, native Windows 10/11 display profile switcher built directly on the Windows CCD (Connecting and Configuring Displays) API.
-  Identify monitors reliably by hardware identity (devicePath, EDID, friendly name), snapshot layouts to JSON, switch multi-monitor topology, refresh rates, HDR, and DPI scaling atomically, validate changes with --dry-run, guard risky switches with --confirm auto-revert, generate silent taskbar shortcuts with custom icons via dispctlw.exe, and switch profiles from the system tray via dispctl-tray.exe.
+  Identify monitors reliably by hardware identity (devicePath, EDID, friendly name), switch multi-monitor topology, refresh rates, HDR, and DPI scaling atomically using exact DXGI rational timings, validate changes with --dry-run, guard risky switches with --confirm auto-revert, generate silent taskbar shortcuts with custom icons via dispctlw.exe, and save, update, delete, and switch profiles or create Start Menu and desktop shortcuts from the system tray via dispctl-tray.exe.
 Moniker: dispctl
 Tags:
   - ccd
@@ -101,7 +103,35 @@ ManifestType: defaultLocale
 ManifestVersion: 1.9.0
 "@
 
-$installerYaml = @"
+if ($InstallerType -eq 'inno') {
+    $installerUrl = "$repoUrl/releases/download/v$Version/dispctl-v$Version-win-x64-setup.exe"
+    $installerYaml = @"
+# yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+
+PackageIdentifier: $packageId
+PackageVersion: $Version
+Platform:
+  - Windows.Desktop
+MinimumOSVersion: 10.0.17763.0
+Scope: user
+InstallerType: inno
+UpgradeBehavior: install
+Commands:
+  - dispctl
+  - dispctlw
+  - dispctl-tray
+ReleaseDate: $ReleaseDate
+Installers:
+  - Architecture: x64
+    InstallerUrl: $installerUrl
+    InstallerSha256: $shaUpper
+ManifestType: installer
+ManifestVersion: 1.9.0
+"@
+}
+else {
+    $installerUrl = "$repoUrl/releases/download/v$Version/dispctl-v$Version-win-x64.zip"
+    $installerYaml = @"
 # yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
 
 PackageIdentifier: $packageId
@@ -126,12 +156,13 @@ Installers:
 ManifestType: installer
 ManifestVersion: 1.9.0
 "@
+}
 
 [System.IO.File]::WriteAllText((Join-Path $targetDir "$packageId.yaml"), ($versionYaml -replace "`r?`n", "`n") + "`n", $utf8NoBom)
 [System.IO.File]::WriteAllText((Join-Path $targetDir "$packageId.locale.en-US.yaml"), ($localeYaml -replace "`r?`n", "`n") + "`n", $utf8NoBom)
 [System.IO.File]::WriteAllText((Join-Path $targetDir "$packageId.installer.yaml"), ($installerYaml -replace "`r?`n", "`n") + "`n", $utf8NoBom)
 
-Write-Host "Generated WinGet 1.9.0 manifests in:"
+Write-Host "Generated WinGet 1.9.0 ($InstallerType) manifests in:"
 Write-Host "  $targetDir"
 Write-Host ''
 Write-Host 'Next step (validate locally):'

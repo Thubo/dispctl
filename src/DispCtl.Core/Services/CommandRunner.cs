@@ -89,6 +89,7 @@ public sealed class CommandRunner
                 "list" => RunList(rest),
                 "profiles" => RunProfiles(rest, baseDir, appDataDir),
                 "save" => RunSave(rest, baseDir, appDataDir),
+                "delete" => RunDelete(rest, baseDir, appDataDir),
                 "apply" => RunApply(rest, baseDir, appDataDir, AddTrace),
                 "set" => RunSet(rest, baseDir, appDataDir, AddTrace),
                 "shortcut" => RunShortcut(rest, baseDir, appDataDir),
@@ -236,6 +237,26 @@ public sealed class CommandRunner
         var config = ProfileStore.SaveSnapshot(configPath, profileName, displays);
         int count = config.Profiles[profileName].Displays.Count;
         return Ok(string.Create(CultureInfo.InvariantCulture, $"Saved profile '{profileName}' ({count} active display(s)) to {configPath}"));
+    }
+
+    private CommandResult RunDelete(string[] args, string? baseDir, string? appDataDir)
+    {
+        var opts = ParseArgs(args, NoFlags, ConfigValues, maxPositionals: 1);
+        string? profileName = opts.Positionals.FirstOrDefault();
+        if (string.IsNullOrWhiteSpace(profileName))
+        {
+            return UsageError("Usage: dispctl delete <profile> [--config <path>]");
+        }
+
+        DebugLogWriter.ValidateNoControlChars(profileName, "profile");
+
+        string configPath = ProfileStore.ResolveConfigPath(opts.GetValue("config"), baseDir, appDataDir);
+        if (!ProfileStore.DeleteProfile(configPath, profileName))
+        {
+            return UsageError($"Profile '{profileName}' not found in '{configPath}'.");
+        }
+
+        return Ok($"Deleted profile '{profileName}' from {configPath}");
     }
 
     private CommandResult RunApply(string[] args, string? baseDir, string? appDataDir, Action<string> trace)
@@ -758,6 +779,7 @@ public sealed class CommandRunner
           dispctl list [--json]
           dispctl profiles [--config <path>]
           dispctl save <profile> [--config <path>]
+          dispctl delete <profile> [--config <path>]
           dispctl apply <profile> [--dry-run] [--confirm [seconds]] [--force] [--config <path>]
           dispctl set --monitor <match> [--res <WxH>] [--refresh <hz>] [--pos <X,Y>]
                       [--primary] [--enable|--disable] [--rotation <0|90|180|270>]

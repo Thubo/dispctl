@@ -16,14 +16,20 @@ internal static unsafe class Program
     private const uint TrayIconId = 1;
 
     internal const int MaxTrayProfiles = 500;
-    private const uint MenuIdProfileBase = 1000;
-    private const uint MenuIdToggleConfirm = 2001;
-    private const uint MenuIdOpenConfig = 2002;
-    private const uint MenuIdOpenLog = 2003;
-    private const uint MenuIdToggleStartup = 2004;
-    private const uint MenuIdExit = 2005;
-    private const uint MenuIdSaveDiag = 2006;
-    private const uint MenuIdToggleDebugLog = 2007;
+    internal const uint MenuIdProfileBase = 1000;
+    internal const uint MenuIdUpdateBase = 2000;
+    internal const uint MenuIdDeleteBase = 3000;
+    internal const uint MenuIdShortcutBase = 4000;
+
+    internal const uint MenuIdSaveCurrent = 5001;
+    internal const uint MenuIdToggleConfirm = 5002;
+    internal const uint MenuIdOpenConfig = 5003;
+    internal const uint MenuIdOpenLog = 5004;
+    internal const uint MenuIdSaveDiag = 5005;
+    internal const uint MenuIdToggleDebugLog = 5006;
+    internal const uint MenuIdToggleStartup = 5007;
+    internal const uint MenuIdToggleStartMenu = 5008;
+    internal const uint MenuIdExit = 5009;
 
     private static string? s_explicitConfigPath;
     private static string s_debugLogPath = DebugLogWriter.DefaultPersistentDebugLogPath;
@@ -181,6 +187,12 @@ internal static unsafe class Program
                 return 0;
             }
 
+            if (msg == TrayNative.WM_CLOSE)
+            {
+                TrayNative.DestroyWindow(hWnd);
+                return 0;
+            }
+
             if (msg == TrayNative.WM_DESTROY)
             {
                 RemoveTrayIcon(hWnd);
@@ -210,6 +222,9 @@ internal static unsafe class Program
 
         s_menuOpen = true;
         IntPtr hMenu = IntPtr.Zero;
+        IntPtr hUpdateMenu = IntPtr.Zero;
+        IntPtr hDeleteMenu = IntPtr.Zero;
+        IntPtr hShortcutMenu = IntPtr.Zero;
         try
         {
             hMenu = TrayNative.CreatePopupMenu();
@@ -231,8 +246,9 @@ internal static unsafe class Program
             }
 
             var profileNames = config.Profiles.Keys.ToList();
+            int menuCount = Math.Min(profileNames.Count, MaxTrayProfiles);
             string? activeProfile = null;
-            if (profileNames.Count > 0)
+            if (menuCount > 0)
             {
                 try
                 {
@@ -244,7 +260,6 @@ internal static unsafe class Program
                     // Menu should still open even if querying displays fails transiently.
                 }
 
-                int menuCount = Math.Min(profileNames.Count, MaxTrayProfiles);
                 for (int i = 0; i < menuCount; i++)
                 {
                     string name = profileNames[i];
@@ -264,6 +279,13 @@ internal static unsafe class Program
             }
 
             TrayNative.AppendMenuW(hMenu, TrayNative.MF_SEPARATOR, 0, null);
+            TrayNative.AppendMenuW(hMenu, TrayNative.MF_STRING, MenuIdSaveCurrent, "Save Current Layout...");
+
+            hUpdateMenu = BuildProfileSubmenu(hMenu, "Update Profile", profileNames, menuCount, MenuIdUpdateBase);
+            hDeleteMenu = BuildProfileSubmenu(hMenu, "Delete Profile", profileNames, menuCount, MenuIdDeleteBase);
+            hShortcutMenu = BuildProfileSubmenu(hMenu, "Create Desktop Shortcut", profileNames, menuCount, MenuIdShortcutBase);
+
+            TrayNative.AppendMenuW(hMenu, TrayNative.MF_SEPARATOR, 0, null);
 
             uint confirmFlags = TrayNative.MF_STRING | (s_confirmMode ? TrayNative.MF_CHECKED : 0);
             TrayNative.AppendMenuW(
@@ -271,6 +293,25 @@ internal static unsafe class Program
                 confirmFlags,
                 MenuIdToggleConfirm,
                 $"Confirm Mode ({CommandRunner.DefaultConfirmSeconds}s auto-revert)");
+
+            uint startupFlags = TrayNative.MF_STRING;
+            try
+            {
+                if (StartupManager.IsEnabled())
+                {
+                    startupFlags |= TrayNative.MF_CHECKED;
+                }
+            }
+            catch
+            {
+                // Keep menu usable if registry read fails.
+            }
+            TrayNative.AppendMenuW(hMenu, startupFlags, MenuIdToggleStartup, "Start with Windows");
+
+            uint startMenuFlags = TrayNative.MF_STRING | (StartMenuManager.IsEnabled() ? TrayNative.MF_CHECKED : 0);
+            TrayNative.AppendMenuW(hMenu, startMenuFlags, MenuIdToggleStartMenu, "Start Menu Shortcut");
+
+            TrayNative.AppendMenuW(hMenu, TrayNative.MF_SEPARATOR, 0, null);
 
             TrayNative.AppendMenuW(hMenu, TrayNative.MF_STRING, MenuIdOpenConfig, "Open profiles.json");
 
@@ -289,20 +330,6 @@ internal static unsafe class Program
                     $"Menu opened: profiles={profileNames.Count}, active='{activeProfile ?? "-"}'");
             }
 
-            uint startupFlags = TrayNative.MF_STRING;
-            try
-            {
-                if (StartupManager.IsEnabled())
-                {
-                    startupFlags |= TrayNative.MF_CHECKED;
-                }
-            }
-            catch
-            {
-                // Keep menu usable if registry read fails.
-            }
-
-            TrayNative.AppendMenuW(hMenu, startupFlags, MenuIdToggleStartup, "Start with Windows");
             TrayNative.AppendMenuW(hMenu, TrayNative.MF_SEPARATOR, 0, null);
             TrayNative.AppendMenuW(hMenu, TrayNative.MF_STRING, MenuIdExit, "Exit");
 
@@ -330,11 +357,46 @@ internal static unsafe class Program
         {
             if (hMenu != IntPtr.Zero)
             {
+                // Destroying the parent popup menu automatically destroys attached submenus.
                 TrayNative.DestroyMenu(hMenu);
+            }
+            else
+            {
+                if (hUpdateMenu != IntPtr.Zero) TrayNative.DestroyMenu(hUpdateMenu);
+                if (hDeleteMenu != IntPtr.Zero) TrayNative.DestroyMenu(hDeleteMenu);
+                if (hShortcutMenu != IntPtr.Zero) TrayNative.DestroyMenu(hShortcutMenu);
             }
 
             s_menuOpen = false;
         }
+    }
+
+    private static IntPtr BuildProfileSubmenu(
+        IntPtr parentMenu,
+        string label,
+        List<string> profileNames,
+        int menuCount,
+        uint baseId)
+    {
+        if (menuCount == 0)
+        {
+            TrayNative.AppendMenuW(parentMenu, TrayNative.MF_STRING | TrayNative.MF_GRAYED | TrayNative.MF_DISABLED, 0, label);
+            return IntPtr.Zero;
+        }
+
+        IntPtr sub = TrayNative.CreatePopupMenu();
+        if (sub == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+
+        for (int i = 0; i < menuCount; i++)
+        {
+            TrayNative.AppendMenuW(sub, TrayNative.MF_STRING, baseId + (uint)i, EscapeMenuText(profileNames[i]));
+        }
+
+        TrayNative.AppendMenuW(parentMenu, TrayNative.MF_POPUP, (nuint)sub, label);
+        return sub;
     }
 
     private static void HandleMenuCommand(IntPtr hWnd, uint cmd, List<string> profileNames, string configPath)
@@ -342,13 +404,34 @@ internal static unsafe class Program
         int maxProfileCount = Math.Min(profileNames.Count, MaxTrayProfiles);
         if (cmd >= MenuIdProfileBase && cmd < MenuIdProfileBase + (uint)maxProfileCount)
         {
-            string profileName = profileNames[(int)(cmd - MenuIdProfileBase)];
-            ApplyProfile(profileName);
+            ApplyProfile(profileNames[(int)(cmd - MenuIdProfileBase)]);
+            return;
+        }
+
+        if (cmd >= MenuIdUpdateBase && cmd < MenuIdUpdateBase + (uint)maxProfileCount)
+        {
+            UpdateExistingProfile(configPath, profileNames[(int)(cmd - MenuIdUpdateBase)]);
+            return;
+        }
+
+        if (cmd >= MenuIdDeleteBase && cmd < MenuIdDeleteBase + (uint)maxProfileCount)
+        {
+            DeleteExistingProfile(configPath, profileNames[(int)(cmd - MenuIdDeleteBase)]);
+            return;
+        }
+
+        if (cmd >= MenuIdShortcutBase && cmd < MenuIdShortcutBase + (uint)maxProfileCount)
+        {
+            CreateDesktopShortcutForProfile(profileNames[(int)(cmd - MenuIdShortcutBase)]);
             return;
         }
 
         switch (cmd)
         {
+            case MenuIdSaveCurrent:
+                SaveCurrentLayout(hWnd, configPath);
+                break;
+
             case MenuIdToggleConfirm:
                 s_confirmMode = !s_confirmMode;
                 break;
@@ -387,9 +470,145 @@ internal static unsafe class Program
                 }
                 break;
 
+            case MenuIdToggleStartMenu:
+                ToggleStartMenuShortcut();
+                break;
+
             case MenuIdExit:
                 TrayNative.DestroyWindow(hWnd);
                 break;
+        }
+    }
+
+    private static void SaveCurrentLayout(IntPtr hWnd, string configPath)
+    {
+        string? name = ProfileNameDialog.Show(
+            hWnd,
+            s_hIcon,
+            "dispctl - Save Current Layout",
+            "Enter a name for the current display layout:");
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return;
+        }
+
+        try
+        {
+            var existing = ProfileStore.LoadIfExists(configPath);
+            if (existing.Profiles.ContainsKey(name))
+            {
+                int confirm = CcdNative.MessageBoxW(
+                    IntPtr.Zero,
+                    $"Profile '{name}' already exists.\n\nOverwrite it with your current display layout?",
+                    "dispctl-tray",
+                    CcdNative.MB_YESNO | CcdNative.MB_ICONQUESTION | CcdNative.MB_DEFBUTTON2);
+                if (confirm != CcdNative.IDYES)
+                {
+                    return;
+                }
+            }
+
+            var displays = new Win32CcdBackend().QueryDisplays();
+            var updated = ProfileStore.SaveSnapshot(configPath, name, displays);
+            int count = updated.Profiles[name].Displays.Count;
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Saved profile '{name}' ({count} active display(s)).");
+            }
+            ShowInfo($"Saved profile '{name}' ({count} active display(s)).");
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Failed to save profile '{name}': {ex.Message}");
+        }
+    }
+
+    private static void UpdateExistingProfile(string configPath, string profileName)
+    {
+        try
+        {
+            var displays = new Win32CcdBackend().QueryDisplays();
+            var updated = ProfileStore.SaveSnapshot(configPath, profileName, displays);
+            int count = updated.Profiles[profileName].Displays.Count;
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Updated profile '{profileName}' ({count} active display(s)).");
+            }
+            ShowInfo($"Updated profile '{profileName}' with your current layout ({count} active display(s)).");
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Failed to update profile '{profileName}': {ex.Message}");
+        }
+    }
+
+    private static void DeleteExistingProfile(string configPath, string profileName)
+    {
+        int confirm = CcdNative.MessageBoxW(
+            IntPtr.Zero,
+            $"Delete profile '{profileName}'?\n\nThis cannot be undone.",
+            "dispctl-tray",
+            CcdNative.MB_YESNO | CcdNative.MB_ICONWARNING | CcdNative.MB_DEFBUTTON2);
+        if (confirm != CcdNative.IDYES)
+        {
+            return;
+        }
+
+        try
+        {
+            if (ProfileStore.DeleteProfile(configPath, profileName))
+            {
+                if (s_debugLogMode)
+                {
+                    DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Deleted profile '{profileName}'.");
+                }
+            }
+            else
+            {
+                ShowError($"Profile '{profileName}' was not found.");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Failed to delete profile '{profileName}': {ex.Message}");
+        }
+    }
+
+    private static void CreateDesktopShortcutForProfile(string profileName)
+    {
+        try
+        {
+            string iconSpec = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "imageres.dll") + ",109";
+            string shortcutPath = ShortcutCreator.CreateProfileShortcut(
+                profileName,
+                explicitConfigPath: s_explicitConfigPath,
+                iconSpec: iconSpec);
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Created desktop shortcut '{shortcutPath}'.");
+            }
+            ShowInfo($"Created desktop shortcut:\n{shortcutPath}");
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Failed to create desktop shortcut for '{profileName}': {ex.Message}");
+        }
+    }
+
+    private static void ToggleStartMenuShortcut()
+    {
+        try
+        {
+            bool enable = !StartMenuManager.IsEnabled();
+            StartMenuManager.SetEnabled(enable, s_explicitConfigPath);
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Start Menu shortcut {(enable ? "created" : "removed")}.");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Failed to update Start Menu shortcut: {ex.Message}");
         }
     }
 
@@ -694,4 +913,11 @@ internal static unsafe class Program
             message,
             "dispctl-tray",
             CcdNative.MB_OK | CcdNative.MB_ICONERROR);
+
+    private static void ShowInfo(string message) =>
+        CcdNative.MessageBoxW(
+            IntPtr.Zero,
+            message,
+            "dispctl-tray",
+            CcdNative.MB_OK | CcdNative.MB_ICONINFORMATION);
 }

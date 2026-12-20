@@ -171,6 +171,26 @@ public static partial class ProfileStore
         return config;
     }
 
+    /// <summary>
+    /// Removes the named profile from profiles.json if present.
+    /// Returns true if a profile was removed, or false if it did not exist.
+    /// </summary>
+    public static bool DeleteProfile(string path, string profileName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileName);
+        DebugLogWriter.ValidateNoControlChars(profileName, nameof(profileName));
+
+        var config = Load(path);
+        if (!config.Profiles.Remove(profileName))
+        {
+            return false;
+        }
+
+        Save(path, config);
+        return true;
+    }
+
     private static string FindOrCreateAlias(ProfileConfig config, DisplayInfo disp)
     {
         foreach (var kv in config.Monitors)

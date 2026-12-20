@@ -6,7 +6,7 @@ This guide walks through submitting `dispctl` to Microsoft's official Windows Pa
 winget install <YourGitHubHandle>.dispctl
 ```
 
-No `.msi` or `Setup.exe` is required — `dispctl` ships as a **true single-file portable `.zip`** containing `dispctl.exe`, `dispctlw.exe`, and `dispctl-tray.exe`, which WinGet extracts and exposes on `PATH` automatically via symlinks in `%LOCALAPPDATA%\Microsoft\WinGet\Links\`.
+`dispctl` ships **both** a per-user Inno Setup installer (`dispctl-v0.3.0-win-x64-setup.exe`, default for WinGet so users get an automatic Start Menu shortcut and immediate `Win + R` support) **and** a single-file portable `.zip` (`dispctl-v0.3.0-win-x64.zip`).
 
 ---
 
@@ -17,11 +17,11 @@ WinGet downloads the release zip directly from GitHub Releases.
 1. Push your repo to GitHub (`main` branch).
 2. Tag and push a release version matching `<Version>` in `Directory.Build.props`:
    ```powershell
-   git tag v0.2.0
-   git push origin v0.2.0
+   git tag v0.3.0
+   git push origin v0.3.0
    ```
-3. Wait for [`.github/workflows/release.yml`](../.github/workflows/release.yml) to finish. It builds true single-file NativeAOT `dispctl.exe`, `dispctlw.exe`, and `dispctl-tray.exe`, runs all unit tests, packages `dispctl-v0.2.0-win-x64.zip`, and attaches the matching `.sha256` file to the GitHub Release.
-4. Copy the 64-character hex hash from `dispctl-v0.2.0-win-x64.zip.sha256`.
+3. Wait for [`.github/workflows/release.yml`](../.github/workflows/release.yml) to finish. It builds true single-file NativeAOT `dispctl.exe`, `dispctlw.exe`, and `dispctl-tray.exe`, runs all unit tests, compiles the per-user Inno Setup installer `dispctl-v0.3.0-win-x64-setup.exe`, packages `dispctl-v0.3.0-win-x64.zip`, and attaches both `.sha256` checksum files to the GitHub Release.
+4. Copy the 64-character hex hash from `dispctl-v0.3.0-win-x64-setup.exe.sha256` (or the `.zip.sha256` if publishing a portable manifest).
 
 ---
 
@@ -36,12 +36,12 @@ Run the included generator script from the repository root:
     -Sha256 <64-char-hex-hash>
 ```
 
-*(It automatically reads `<Version>` from `Directory.Build.props`, or you can pass `-Version 0.2.0` explicitly.)*
+*(Defaults to `-InstallerType inno` for `Setup.exe`; pass `-InstallerType zip` for the portable `.zip`. It automatically reads `<Version>` from `Directory.Build.props`, or you can pass `-Version 0.3.0` explicitly.)*
 
-This creates the 3 required **WinGet schema 1.9.0** files under `packaging\winget\out\YourGitHubHandle.dispctl\0.2.0\`:
+This creates the 3 required **WinGet schema 1.9.0** files under `packaging\winget\out\YourGitHubHandle.dispctl\0.3.0\`:
 - `YourGitHubHandle.dispctl.yaml` (version manifest)
 - `YourGitHubHandle.dispctl.locale.en-US.yaml` (metadata/description)
-- `YourGitHubHandle.dispctl.installer.yaml` (download URL, SHA256, portable command aliases for `dispctl`, `dispctlw`, and `dispctl-tray`)
+- `YourGitHubHandle.dispctl.installer.yaml` (download URL, SHA256, and installer/command definitions for `dispctl`, `dispctlw`, and `dispctl-tray`)
 
 ---
 
@@ -50,14 +50,14 @@ This creates the 3 required **WinGet schema 1.9.0** files under `packaging\winge
 Validate the generated YAML against WinGet's strict schema checker:
 
 ```powershell
-winget validate --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.2.0"
+winget validate --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.3.0"
 ```
 
 *(Optional)* Test installing from your local manifest before opening a PR:
 
 ```powershell
 winget settings --enable LocalManifestFiles
-winget install --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.2.0"
+winget install --manifest "packaging\winget\out\YourGitHubHandle.dispctl\0.3.0"
 dispctl list
 winget uninstall YourGitHubHandle.dispctl
 winget settings --disable LocalManifestFiles
@@ -72,9 +72,9 @@ winget settings --disable LocalManifestFiles
    ```text
    manifests/<first-letter-lowercase>/<Publisher>/dispctl/<Version>/
    ```
-   For example, for `Acme.dispctl` version `0.2.0`:
+   For example, for `Acme.dispctl` version `0.3.0`:
    ```text
-   manifests/a/Acme/dispctl/0.2.0/
+   manifests/a/Acme/dispctl/0.3.0/
    ```
 3. Commit, push to your fork, and open a Pull Request against `microsoft/winget-pkgs`.
 4. Microsoft's automated validation bots will test your download URL, hash, install, and uninstall, then merge it (typically within hours to a day).

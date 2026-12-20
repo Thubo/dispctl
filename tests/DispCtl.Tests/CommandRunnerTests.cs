@@ -457,6 +457,24 @@ public sealed class CommandRunnerTests : IDisposable
         Assert.Equal(100, backend.Calls[0].Active[0].ScalePercent);
     }
 
+    [Fact]
+    public void Delete_RemovesProfileAndMissingReturnsExit2()
+    {
+        string cfg = Path.Combine(_tempDir, "profiles.json");
+        var runner = new CommandRunner(new MockDisplayBackend([MockDisplayBackend.PrimaryMonitor()]));
+
+        Assert.Equal(0, runner.Execute(["save", "my_config", "--config", cfg]).ExitCode);
+        var delOk = runner.Execute(["delete", "my_config", "--config", cfg]);
+        Assert.Equal(0, delOk.ExitCode);
+        Assert.Contains("Deleted profile 'my_config'", delOk.Output);
+
+        var delMiss = runner.Execute(["delete", "my_config", "--config", cfg]);
+        Assert.Equal(2, delMiss.ExitCode);
+        Assert.Contains("not found", delMiss.Error);
+
+        Assert.Equal(2, runner.Execute(["delete"]).ExitCode);
+    }
+
     private sealed class StubConfirmationPrompt(bool result) : IConfirmationPrompt
     {
         public List<int> Timeouts { get; } = [];

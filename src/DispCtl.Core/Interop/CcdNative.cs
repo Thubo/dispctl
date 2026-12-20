@@ -82,6 +82,8 @@ public static class CcdNative
     public const uint MB_YESNO = 0x00000004;
     public const uint MB_ICONERROR = 0x00000010;
     public const uint MB_ICONQUESTION = 0x00000020;
+    public const uint MB_ICONWARNING = 0x00000030;
+    public const uint MB_ICONINFORMATION = 0x00000040;
     public const uint MB_DEFBUTTON2 = 0x00000100;
     public const uint MB_SETFOREGROUND = 0x00010000;
     public const uint MB_TOPMOST = 0x00040000;

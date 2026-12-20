@@ -13,10 +13,42 @@ internal static unsafe class TrayNative
     // Window messages
     public const uint WM_NULL = 0x0000;
     public const uint WM_DESTROY = 0x0002;
+    public const uint WM_CLOSE = 0x0010;
+    public const uint WM_SETFONT = 0x0030;
+    public const uint WM_COMMAND = 0x0111;
     public const uint WM_LBUTTONUP = 0x0202;
     public const uint WM_RBUTTONUP = 0x0205;
     public const uint WM_APP = 0x8000;
     public const uint WM_TRAYICON = WM_APP + 1;
+
+    // Window styles
+    public const uint WS_OVERLAPPED = 0x00000000;
+    public const uint WS_CAPTION = 0x00C00000;
+    public const uint WS_SYSMENU = 0x00080000;
+    public const uint WS_VISIBLE = 0x10000000;
+    public const uint WS_CHILD = 0x40000000;
+    public const uint WS_BORDER = 0x00800000;
+    public const uint WS_TABSTOP = 0x00010000;
+
+    // Extended window styles
+    public const uint WS_EX_DLGMODALFRAME = 0x00000001;
+    public const uint WS_EX_TOPMOST = 0x00000008;
+    public const uint WS_EX_CLIENTEDGE = 0x00000200;
+
+    // Edit & button control styles/messages
+    public const uint ES_AUTOHSCROLL = 0x0080;
+    public const uint EM_SETLIMITTEXT = 0x00C5;
+    public const uint BS_PUSHBUTTON = 0x0000;
+    public const uint BS_DEFPUSHBUTTON = 0x0001;
+
+    // System metrics, colors, cursors, fonts, and dialog IDs
+    public const int COLOR_BTNFACE = 15;
+    public const nint IDC_ARROW = 32512;
+    public const int SM_CXSCREEN = 0;
+    public const int SM_CYSCREEN = 1;
+    public const int IDOK = 1;
+    public const int IDCANCEL = 2;
+    public const int DEFAULT_GUI_FONT = 17;
 
     // Shell_NotifyIcon commands and flags
     public const uint NIM_ADD = 0x00000000;
@@ -31,6 +63,7 @@ internal static unsafe class TrayNative
     public const uint MF_GRAYED = 0x00000001;
     public const uint MF_DISABLED = 0x00000002;
     public const uint MF_CHECKED = 0x00000008;
+    public const uint MF_POPUP = 0x00000010;
     public const uint MF_SEPARATOR = 0x00000800;
 
     // TrackPopupMenuEx flags
@@ -168,6 +201,56 @@ internal static unsafe class TrayNative
     [DllImport("user32.dll", ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool DestroyIcon(IntPtr hIcon);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsDialogMessageW(IntPtr hDlg, ref MSG lpMsg);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    public static extern nint SendMessageW(IntPtr hWnd, uint msg, nuint wParam, nint lParam);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern int GetWindowTextW(IntPtr hWnd, char* lpString, int nMaxCount);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    public static extern IntPtr SetFocus(IntPtr hWnd);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    public static extern IntPtr LoadCursorW(IntPtr hInstance, nint lpCursorName);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    public static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    public static extern uint GetDpiForSystem();
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool MessageBeep(uint uType);
+
+    [DllImport("gdi32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern IntPtr CreateFontW(
+        int cHeight,
+        int cWidth,
+        int cEscapement,
+        int cOrientation,
+        int cWeight,
+        uint bItalic,
+        uint bUnderline,
+        uint bStrikeOut,
+        uint iCharSet,
+        uint iOutPrecision,
+        uint iClipPrecision,
+        uint iQuality,
+        uint iPitchAndFamily,
+        string? pszFaceName);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool DeleteObject(IntPtr ho);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    public static extern IntPtr GetStockObject(int i);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

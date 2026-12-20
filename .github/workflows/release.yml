@@ -24,7 +24,7 @@ jobs:
         shell: pwsh
         run: ./build.ps1 -NativeAot
 
-      - name: Package release archive and SHA256 checksum
+      - name: Package portable zip and SHA256 checksum
         shell: pwsh
         env:
           TAG: ${{ github.ref_name }}
@@ -38,6 +38,28 @@ jobs:
           $hash = (Get-FileHash -Path $zipName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $zipName" | Set-Content -Path "$zipName.sha256" -NoNewline
 
+      - name: Build Inno Setup installer and SHA256 checksum
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          if ($env:TAG -notmatch '^v[0-9A-Za-z._-]+$') {
+            throw "Invalid release tag format: '$($env:TAG)'"
+          }
+          $ver = $env:TAG.TrimStart('v')
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $iscc "/DAppVersion=$ver" "/DAppPublisher=$env:REPO_OWNER" "/DAppURL=https://github.com/$env:GITHUB_REPO" '/DSourceDir=..\..\dist' '/DOutputDir=..\..' 'packaging\inno\dispctl.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $setupName = "dispctl-v$ver-win-x64-setup.exe"
+          $hash = (Get-FileHash -Path $setupName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $setupName" | Set-Content -Path "$setupName.sha256" -NoNewline
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -45,3 +67,5 @@ jobs:
           files: |
             dispctl-*.zip
             dispctl-*.zip.sha256
+            dispctl-*-setup.exe
+            dispctl-*-setup.exe.sha256

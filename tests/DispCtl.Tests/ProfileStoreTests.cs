@@ -155,6 +155,31 @@ public sealed class ProfileStoreTests : IDisposable
             ProfileStore.Save("bad\npath.json", new DispCtl.Core.Models.ProfileConfig()));
     }
 
+    [Fact]
+    public void DeleteProfile_RemovesTargetAndPreservesAliasesAndOthers()
+    {
+        string path = Path.Combine(_tempDir, "delete.json");
+        var displays = new[] { MockDisplayBackend.PrimaryMonitor(), MockDisplayBackend.SecondaryMonitor() };
+        ProfileStore.SaveSnapshot(path, "my_config", displays);
+        ProfileStore.SaveSnapshot(path, "single_monitor", [displays[0]]);
+
+        Assert.True(ProfileStore.DeleteProfile(path, "my_config"));
+        var loaded = ProfileStore.Load(path);
+        Assert.False(loaded.Profiles.ContainsKey("my_config"));
+        Assert.True(loaded.Profiles.ContainsKey("single_monitor"));
+        Assert.Equal(2, loaded.Monitors.Count);
+    }
+
+    [Fact]
+    public void DeleteProfile_MissingProfileReturnsFalse()
+    {
+        string path = Path.Combine(_tempDir, "delete-miss.json");
+        ProfileStore.SaveSnapshot(path, "my_config", [MockDisplayBackend.PrimaryMonitor()]);
+
+        Assert.False(ProfileStore.DeleteProfile(path, "nonexistent"));
+        Assert.Throws<ArgumentException>(() => ProfileStore.DeleteProfile(path, "bad\nname"));
+    }
+
     public void Dispose()
     {
         try

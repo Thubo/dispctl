@@ -41,3 +41,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./dist-ci/dispctl.exe --help | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify Inno Setup installer build
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $iscc '/DAppVersion=0.0.0-ci' '/DSourceDir=..\..\dist-ci' 'packaging\inno\dispctl.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

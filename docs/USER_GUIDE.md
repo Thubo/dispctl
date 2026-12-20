@@ -30,18 +30,27 @@ winget install <Publisher>.dispctl
 
 WinGet automatically adds `dispctl`, `dispctlw`, and `dispctl-tray` to your `PATH`, handles clean upgrades (`winget upgrade`), and keeps taskbar shortcuts and tray startup entries working across upgrades.
 
+### Installing with the Per-User Installer (`Setup.exe`)
+
+1. Download the latest `dispctl-v0.3.0-win-x64-setup.exe` from the repository's **Releases** page.
+2. Run the installer — **no administrator rights or .NET install required**.
+   - Installs to `%LOCALAPPDATA%\dispctl\bin`.
+   - Adds a **Start Menu → `dispctl`** shortcut so you can launch the tray picker immediately without a terminal.
+   - Adds `dispctl` to your User `PATH` (checked by default) and notifies Windows Explorer immediately so `Win + R` works right away.
+   - Offers an optional **Start dispctl in the system tray when I sign in** checkbox.
+
 ### Installing from GitHub Releases (portable `.zip`)
 
 1. Download the latest `dispctl-v*-win-x64.zip` from the repository's **Releases** page.
 2. *(Optional)* Verify the checksum against the companion `.sha256` file:
    ```powershell
-   Get-FileHash .\dispctl-v0.2.0-win-x64.zip -Algorithm SHA256
+   Get-FileHash .\dispctl-v0.3.0-win-x64.zip -Algorithm SHA256
    ```
 3. Unzip it into a permanent folder — avoid leaving it in `Downloads` so shortcuts never break. A good default is `%LOCALAPPDATA%\dispctl\bin`:
    ```powershell
    $installDir = "$env:LOCALAPPDATA\dispctl\bin"
    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-   Expand-Archive .\dispctl-v0.2.0-win-x64.zip -DestinationPath $installDir -Force
+   Expand-Archive .\dispctl-v0.3.0-win-x64.zip -DestinationPath $installDir -Force
    ```
 4. *(Optional)* Add that folder to your **User `PATH`** so you can run `dispctl` from any terminal without typing the full path:
    - **PowerShell:**
@@ -114,6 +123,8 @@ You can inspect all saved profiles anytime with:
 dispctl profiles
 ```
 
+You can also remove a saved profile from the CLI anytime with `dispctl delete <profile>` (or from **Delete Profile** in `dispctl-tray.exe`).
+
 ### 4. Preview safely with `--dry-run` and `--confirm`, then switch
 
 `--dry-run` asks Windows CCD to validate the requested layout (`SDC_VALIDATE`) **without changing anything on your screens**:
@@ -168,14 +179,16 @@ All three binaries share the exact same engine, but serve different workflows:
 | --- | --- | --- | --- |
 | `dispctl.exe` | Console CLI | Terminals, PowerShell scripts, CI/automation | Prints structured text (or `--json`) to stdout and debug traces (`--verbose`) to stderr. Exit codes `0`–`3`. |
 | `dispctlw.exe` | Windowless GUI (`WinExe`) | Desktop shortcuts, Taskbar pins, Stream Deck, hotkeys | Runs silently with zero console flash. Logs every run (including debug trace and elapsed ms) to `%LOCALAPPDATA%\dispctl\last_run.log` and shows a popup **only** if something fails. |
-| `dispctl-tray.exe` | System tray app (`WinExe`) | One-click profile switching from the notification area | Lists saved profiles dynamically with a checkmark on the active match, optional **Confirm Mode (15s auto-revert)**, quick links to `profiles.json` / `last_run.log`, **Save Debug Dump**, **Debug Log Mode**, and a per-user **Start with Windows** toggle. Supports `--config <path>`, `--verbose`, and `--log <path>`. |
+| `dispctl-tray.exe` | System tray app (`WinExe`) | Zero-terminal profile management & one-click switching | Lists saved profiles (active checkmark), **Save Current Layout...**, **Update / Delete Profile**, **Create Desktop Shortcut**, **Start Menu Shortcut**, **Start with Windows**, **Confirm Mode (15s auto-revert)**, quick links to `profiles.json` / `last_run.log`, **Save Debug Dump**, and **Debug Log Mode**. Supports `--config <path>`, `--verbose`, and `--log <path>`. |
 
-### Using the System Tray Picker
+### Using the System Tray Picker (Zero-Terminal Workflow)
 
-1. Run `dispctl-tray.exe` (optionally with `--config "C:\Configs\my-displays.json"`).
+1. Launch **dispctl** from the Start Menu (or run `dispctl-tray.exe`, optionally with `--config "C:\Configs\my-displays.json"`).
 2. Left- or right-click the monitor icon in the Windows notification area.
-3. Click any saved profile to switch immediately (enable **Confirm Mode** first if you want a 15-second auto-revert safety prompt).
-4. Check **Start with Windows** to register a per-user entry under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` — no administrator rights required. Uncheck it anytime to remove the entry.
+3. Arrange your monitors in Windows Display Settings, then click **Save Current Layout...** to save your first profile (no terminal needed).
+4. Click any saved profile to switch immediately (enable **Confirm Mode** first if you want a 15-second auto-revert safety prompt).
+5. Use the **Update Profile**, **Delete Profile**, and **Create Desktop Shortcut** submenus to manage layouts and create silent `.lnk` shortcuts for pinning to your taskbar.
+6. Check **Start with Windows** (per-user `HKCU\...\Run` entry, no admin required) and/or **Start Menu Shortcut** (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\dispctl.lnk`).
 
 `dispctl-tray.exe` is single-instance (launching it twice won't duplicate icons) and automatically restores its tray icon if Windows Explorer restarts. For safety, **Open profiles.json**, **Open last_run.log**, and **Save Debug Dump** only open `.json`, `.txt`, and `.log` files with Windows's default shell handler; any other file extension is opened safely in Notepad.
 
