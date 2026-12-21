@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.3.0"
+  #define AppVersion "0.3.1"
 #endif
 #ifndef AppPublisher
   #define AppPublisher "dispctl"
@@ -44,7 +44,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "addtopath"; Description: "Add dispctl to your user PATH (recommended)"; Flags: checkedonce
-Name: "startup"; Description: "Start dispctl in the system tray when I sign in"; Flags: unchecked
+Name: "startup"; Description: "Start dispctl in the system tray when I sign in"; Flags: checkedonce
 
 [Files]
 Source: "{#SourceDir}\dispctl.exe"; DestDir: "{app}"; Flags: ignoreversion

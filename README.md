@@ -30,7 +30,7 @@ winget install <Publisher>.dispctl
 ### Option 2: Per-User Installer (`Setup.exe`, Recommended for Non-CLI Users)
 
 1. Download the latest `dispctl-v*-win-x64-setup.exe` from **Releases**.
-2. Run it — **no admin rights or .NET install required**. It installs to `%LOCALAPPDATA%\dispctl\bin`, creates a **Start Menu → `dispctl`** shortcut, broadcasts the `PATH` update so `Win + R` works immediately, and offers an optional **Start dispctl in the system tray when I sign in** checkbox.
+2. Run it — **no admin rights or .NET install required**. It installs to `%LOCALAPPDATA%\dispctl\bin`, creates a **Start Menu → `dispctl`** shortcut, broadcasts the `PATH` update so `Win + R` works immediately, and enables **Start dispctl in the system tray when I sign in** by default (you can uncheck it during setup or toggle it anytime in the tray menu).
 
 ### Option 3: Portable `.zip` (GitHub Releases)
 

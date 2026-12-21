@@ -12,8 +12,13 @@ namespace DispCtl.Tray;
 internal static unsafe class Program
 {
     private const string WindowClassName = "DispCtlTrayWindowClass";
+    private const string WindowTitle = "dispctl-tray";
+    private const string ShowMenuMessageName = "DispCtlTrayShowMenu";
     private const string SingleInstanceMutexName = @"Local\dispctl-tray-single-instance";
     private const uint TrayIconId = 1;
+    private const nuint PromoteTimerId = 1;
+    private const uint PromoteRetryIntervalMs = 500;
+    private const int MaxPromoteRetries = 6;
 
     internal const int MaxTrayProfiles = 500;
     internal const uint MenuIdProfileBase = 1000;
@@ -37,6 +42,8 @@ internal static unsafe class Program
     private static string s_debugLogPath = DebugLogWriter.DefaultPersistentDebugLogPath;
     private static bool s_debugLogMode;
     private static uint s_taskbarCreatedMsg;
+    private static uint s_showMenuMsg;
+    private static int s_promoteRetriesRemaining;
     private static IntPtr s_hWnd;
     private static IntPtr s_hIcon;
     private static bool s_iconOwned;
@@ -58,12 +65,15 @@ internal static unsafe class Program
             s_debugLogPath = logPath is not null ? Path.GetFullPath(logPath) : DebugLogWriter.DefaultPersistentDebugLogPath;
         }
 
+        s_showMenuMsg = TrayNative.RegisterWindowMessageW(ShowMenuMessageName);
+
         Mutex? mutex = null;
         if (!selfTest)
         {
             mutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
             if (!createdNew)
             {
+                SignalExistingInstanceToShowMenu(s_showMenuMsg);
                 mutex.Dispose();
                 return 0;
             }
@@ -98,7 +108,7 @@ internal static unsafe class Program
             s_hWnd = TrayNative.CreateWindowExW(
                 0,
                 WindowClassName,
-                "dispctl-tray",
+                WindowTitle,
                 0,
                 0,
                 0,
@@ -126,6 +136,8 @@ internal static unsafe class Program
                 RemoveTrayIcon(s_hWnd);
                 return 0;
             }
+
+            EnsureTrayIconPromoted(s_hWnd);
 
             if (s_debugLogMode)
             {
@@ -182,10 +194,27 @@ internal static unsafe class Program
             if (s_taskbarCreatedMsg != 0 && msg == s_taskbarCreatedMsg)
             {
                 AddTrayIcon(hWnd);
+                EnsureTrayIconPromoted(hWnd);
                 if (s_debugLogMode)
                 {
                     DebugLogWriter.AppendTraceLine(s_debugLogPath, "TaskbarCreated received; re-added tray icon.");
                 }
+                return 0;
+            }
+
+            if (s_showMenuMsg != 0 && msg == s_showMenuMsg)
+            {
+                if (s_debugLogMode)
+                {
+                    DebugLogWriter.AppendTraceLine(s_debugLogPath, "Second-instance signal received; opening menu.");
+                }
+                ShowContextMenu(hWnd);
+                return 0;
+            }
+
+            if (msg == TrayNative.WM_TIMER && wParam == PromoteTimerId)
+            {
+                HandlePromoteTimerTick(hWnd);
                 return 0;
             }
 
@@ -807,6 +836,86 @@ internal static unsafe class Program
                 ShortcutCreator.QuoteWin32Argument(fullPath),
                 null,
                 TrayNative.SW_SHOWNORMAL);
+        }
+    }
+
+    private static void SignalExistingInstanceToShowMenu(uint showMenuMsg)
+    {
+        if (showMenuMsg == 0)
+        {
+            return;
+        }
+
+        IntPtr existingHwnd = TrayNative.FindWindowW(WindowClassName, WindowTitle);
+        if (existingHwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        _ = TrayNative.GetWindowThreadProcessId(existingHwnd, out uint existingPid);
+        if (existingPid != 0)
+        {
+            TrayNative.AllowSetForegroundWindow(existingPid);
+        }
+
+        TrayNative.PostMessageW(existingHwnd, showMenuMsg, 0, 0);
+    }
+
+    private static void EnsureTrayIconPromoted(IntPtr hWnd)
+    {
+        try
+        {
+            string exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "dispctl-tray.exe");
+            var result = NotifyIconPromoter.TryPromoteIfUnset(exePath, TrayIconId);
+            if (result == NotifyIconPromoteResult.Promoted)
+            {
+                if (s_debugLogMode)
+                {
+                    DebugLogWriter.AppendTraceLine(s_debugLogPath, "Promoted tray icon visibility (IsPromoted=1).");
+                }
+                return;
+            }
+
+            if (result == NotifyIconPromoteResult.NotFound)
+            {
+                s_promoteRetriesRemaining = MaxPromoteRetries;
+                TrayNative.SetTimer(hWnd, PromoteTimerId, PromoteRetryIntervalMs, IntPtr.Zero);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Tray icon promotion failed: {ex.Message}");
+            }
+        }
+    }
+
+    private static void HandlePromoteTimerTick(IntPtr hWnd)
+    {
+        try
+        {
+            string exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "dispctl-tray.exe");
+            var result = NotifyIconPromoter.TryPromoteIfUnset(exePath, TrayIconId);
+            s_promoteRetriesRemaining--;
+
+            if (result == NotifyIconPromoteResult.Promoted && s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, "Promoted tray icon visibility on retry (IsPromoted=1).");
+            }
+
+            if (result != NotifyIconPromoteResult.NotFound || s_promoteRetriesRemaining <= 0)
+            {
+                TrayNative.KillTimer(hWnd, PromoteTimerId);
+            }
+        }
+        catch (Exception ex)
+        {
+            TrayNative.KillTimer(hWnd, PromoteTimerId);
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Tray icon promotion retry failed: {ex.Message}");
+            }
         }
     }
 

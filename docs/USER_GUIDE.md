@@ -32,25 +32,25 @@ WinGet automatically adds `dispctl`, `dispctlw`, and `dispctl-tray` to your `PAT
 
 ### Installing with the Per-User Installer (`Setup.exe`)
 
-1. Download the latest `dispctl-v0.3.0-win-x64-setup.exe` from the repository's **Releases** page.
+1. Download the latest `dispctl-v0.3.1-win-x64-setup.exe` from the repository's **Releases** page.
 2. Run the installer — **no administrator rights or .NET install required**.
    - Installs to `%LOCALAPPDATA%\dispctl\bin`.
    - Adds a **Start Menu → `dispctl`** shortcut so you can launch the tray picker immediately without a terminal.
    - Adds `dispctl` to your User `PATH` (checked by default) and notifies Windows Explorer immediately so `Win + R` works right away.
-   - Offers an optional **Start dispctl in the system tray when I sign in** checkbox.
+   - Enables **Start dispctl in the system tray when I sign in** by default (can be unchecked during setup or toggled anytime in the tray menu).
 
 ### Installing from GitHub Releases (portable `.zip`)
 
 1. Download the latest `dispctl-v*-win-x64.zip` from the repository's **Releases** page.
 2. *(Optional)* Verify the checksum against the companion `.sha256` file:
    ```powershell
-   Get-FileHash .\dispctl-v0.3.0-win-x64.zip -Algorithm SHA256
+   Get-FileHash .\dispctl-v0.3.1-win-x64.zip -Algorithm SHA256
    ```
 3. Unzip it into a permanent folder — avoid leaving it in `Downloads` so shortcuts never break. A good default is `%LOCALAPPDATA%\dispctl\bin`:
    ```powershell
    $installDir = "$env:LOCALAPPDATA\dispctl\bin"
    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-   Expand-Archive .\dispctl-v0.3.0-win-x64.zip -DestinationPath $installDir -Force
+   Expand-Archive .\dispctl-v0.3.1-win-x64.zip -DestinationPath $installDir -Force
    ```
 4. *(Optional)* Add that folder to your **User `PATH`** so you can run `dispctl` from any terminal without typing the full path:
    - **PowerShell:**
@@ -190,7 +190,7 @@ All three binaries share the exact same engine, but serve different workflows:
 5. Use **Inspect / Edit Current Profile...** (or the **Edit Profile** submenu) to view or manually tweak a profile's JSON with live validation and one-click **Save & Apply**, or use **Update Profile**, **Delete Profile**, and **Create Desktop Shortcut** to manage layouts and create silent `.lnk` shortcuts for pinning to your taskbar.
 6. Check **Start with Windows** (per-user `HKCU\...\Run` entry, no admin required) and/or **Start Menu Shortcut** (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\dispctl.lnk`).
 
-`dispctl-tray.exe` is single-instance (launching it twice won't duplicate icons) and automatically restores its tray icon if Windows Explorer restarts. For safety, **Open profiles.json**, **Open last_run.log**, and **Save Debug Dump** only open `.json`, `.txt`, and `.log` files with Windows's default shell handler; any other file extension is opened safely in Notepad.
+`dispctl-tray.exe` is single-instance (launching `dispctl` again opens the running instance's menu instead of duplicating icons) and automatically restores its tray icon if Windows Explorer restarts. On Windows 11, it promotes its tray icon to visible on the taskbar by default on first run without overriding your choice if you later hide it. For safety, **Open profiles.json**, **Open last_run.log**, and **Save Debug Dump** only open `.json`, `.txt`, and `.log` files with Windows's default shell handler; any other file extension is opened safely in Notepad.
 
 ---
 

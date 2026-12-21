@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using DispCtl.Tray;
+using Microsoft.Win32;
 using Xunit;
 
 namespace DispCtl.Tests;
@@ -158,6 +159,113 @@ public sealed class TrayTests
             {
                 Directory.Delete(tempDir, recursive: true);
             }
+        }
+    }
+
+    [Fact]
+    public void ExpandKnownFolderPrefix_ExpandsKnownGuidsAndPreservesRegularPaths()
+    {
+        const string fakeGuid = "{6D809377-6AF0-444B-8957-A3773F02200E}";
+        string expanded = NotifyIconPromoter.ExpandKnownFolderPrefix(
+            $@"{fakeGuid}\dispctl\dispctl-tray.exe",
+            guid => string.Equals(guid, fakeGuid, StringComparison.OrdinalIgnoreCase) ? @"C:\Program Files" : null);
+        Assert.Equal(@"C:\Program Files\dispctl\dispctl-tray.exe", expanded);
+
+        string unknownExpanded = NotifyIconPromoter.ExpandKnownFolderPrefix(
+            @"{00000000-0000-0000-0000-000000000000}\dispctl\dispctl-tray.exe",
+            _ => null);
+        Assert.Equal(@"{00000000-0000-0000-0000-000000000000}\dispctl\dispctl-tray.exe", unknownExpanded);
+
+        const string regular = @"C:\Apps\dispctl\dispctl-tray.exe";
+        Assert.Equal(regular, NotifyIconPromoter.ExpandKnownFolderPrefix(regular));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Apps\dispctl\dispctl-tray.exe", @"c:\apps\dispctl\dispctl-tray.exe", true)]
+    [InlineData(@"{6D809377-6AF0-444B-8957-A3773F02200E}\dispctl\dispctl-tray.exe", @"C:\Program Files\dispctl\dispctl-tray.exe", true)]
+    [InlineData(@"C:\Apps\dispctl\other.exe", @"C:\Apps\dispctl\dispctl-tray.exe", false)]
+    [InlineData(null, @"C:\Apps\dispctl\dispctl-tray.exe", false)]
+    [InlineData("   ", @"C:\Apps\dispctl\dispctl-tray.exe", false)]
+    [InlineData("bad\0path", @"C:\Apps\dispctl\dispctl-tray.exe", false)]
+    public void PathsMatch_MatchesCaseInsensitiveAndKnownFolderPaths(
+        string? storedPath,
+        string targetPath,
+        bool expected)
+    {
+        bool actual = NotifyIconPromoter.PathsMatch(
+            storedPath,
+            targetPath,
+            guid => string.Equals(guid, "{6D809377-6AF0-444B-8957-A3773F02200E}", StringComparison.OrdinalIgnoreCase)
+                ? @"C:\Program Files"
+                : null);
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void TryPromoteIfUnset_PromotesUnsetMatchingEntryAndRespectsExplicitZero()
+    {
+        string testRoot = $@"Software\dispctl-tests\{Guid.NewGuid():N}";
+        const string targetExe = @"C:\Apps\dispctl\dispctl-tray.exe";
+        const string otherExe = @"C:\Apps\other\other.exe";
+
+        try
+        {
+            using (var root = Registry.CurrentUser.CreateSubKey(testRoot, writable: true))
+            {
+                using (var otherPathKey = root.CreateSubKey("other-path", writable: true))
+                {
+                    otherPathKey.SetValue("ExecutablePath", otherExe, RegistryValueKind.String);
+                    otherPathKey.SetValue("UID", 1, RegistryValueKind.DWord);
+                }
+
+                using (var otherUidKey = root.CreateSubKey("other-uid", writable: true))
+                {
+                    otherUidKey.SetValue("ExecutablePath", targetExe, RegistryValueKind.String);
+                    otherUidKey.SetValue("UID", 99, RegistryValueKind.DWord);
+                }
+            }
+
+            Assert.Equal(NotifyIconPromoteResult.NotFound, NotifyIconPromoter.TryPromoteIfUnset(targetExe, 1, testRoot));
+
+            using (var root = Registry.CurrentUser.OpenSubKey(testRoot, writable: true)!)
+            using (var matchKey = root.CreateSubKey("match-unset", writable: true))
+            {
+                matchKey.SetValue("ExecutablePath", targetExe, RegistryValueKind.String);
+                matchKey.SetValue("UID", 1, RegistryValueKind.DWord);
+            }
+
+            Assert.Equal(NotifyIconPromoteResult.Promoted, NotifyIconPromoter.TryPromoteIfUnset(targetExe, 1, testRoot));
+            using (var matchKey = Registry.CurrentUser.OpenSubKey($@"{testRoot}\match-unset", writable: false)!)
+            {
+                Assert.Equal(1, matchKey.GetValue("IsPromoted"));
+            }
+
+            Assert.Equal(NotifyIconPromoteResult.AlreadyConfigured, NotifyIconPromoter.TryPromoteIfUnset(targetExe, 1, testRoot));
+
+            using (var matchKey = Registry.CurrentUser.OpenSubKey($@"{testRoot}\match-unset", writable: true)!)
+            {
+                matchKey.SetValue("IsPromoted", 0, RegistryValueKind.DWord);
+            }
+
+            Assert.Equal(NotifyIconPromoteResult.AlreadyConfigured, NotifyIconPromoter.TryPromoteIfUnset(targetExe, 1, testRoot));
+            using (var matchKey = Registry.CurrentUser.OpenSubKey($@"{testRoot}\match-unset", writable: false)!)
+            {
+                Assert.Equal(0, matchKey.GetValue("IsPromoted"));
+            }
+
+            using (var otherPathKey = Registry.CurrentUser.OpenSubKey($@"{testRoot}\other-path", writable: false)!)
+            {
+                Assert.Null(otherPathKey.GetValue("IsPromoted"));
+            }
+
+            using (var otherUidKey = Registry.CurrentUser.OpenSubKey($@"{testRoot}\other-uid", writable: false)!)
+            {
+                Assert.Null(otherUidKey.GetValue("IsPromoted"));
+            }
+        }
+        finally
+        {
+            Registry.CurrentUser.DeleteSubKeyTree(testRoot, throwOnMissingSubKey: false);
         }
     }
 }
