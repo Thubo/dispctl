@@ -333,6 +333,63 @@ public static class ProfilePlanner
         return claimed.SetEquals(activeKeys);
     }
 
+    /// <summary>
+    /// Validates a single display profile definition without matching it against live hardware.
+    /// Returns null if valid, or a descriptive error message otherwise.
+    /// </summary>
+    public static string? ValidateProfile(string profileName, DisplayProfile? profile)
+    {
+        if (profile is null)
+        {
+            return $"Profile '{profileName}' cannot be null.";
+        }
+
+        string unlisted = profile.Unlisted ?? UnlistedBehaviors.Disable;
+        if (!string.Equals(unlisted, UnlistedBehaviors.Disable, StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(unlisted, UnlistedBehaviors.Keep, StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Profile '{profileName}' has invalid unlisted value '{unlisted}'. Expected 'disable' or 'keep'.";
+        }
+
+        if (profile.Displays is null || profile.Displays.Count == 0)
+        {
+            return $"Profile '{profileName}' must define at least one display.";
+        }
+
+        for (int i = 0; i < profile.Displays.Count; i++)
+        {
+            var entry = profile.Displays[i];
+            if (entry is null)
+            {
+                return $"Profile '{profileName}' display entry #{i + 1} cannot be null.";
+            }
+
+            if (string.IsNullOrWhiteSpace(entry.Monitor))
+            {
+                return $"Profile '{profileName}' display entry #{i + 1} must have a non-empty 'monitor' field.";
+            }
+
+            if (entry.Monitor.Contains('\0') || entry.Monitor.Contains('\r') || entry.Monitor.Contains('\n'))
+            {
+                return $"Profile '{profileName}' display entry #{i + 1} 'monitor' field cannot contain control characters.";
+            }
+
+            string? error = ValidateModeValues(
+                entry.Width,
+                entry.Height,
+                entry.RefreshHz,
+                entry.Rotation,
+                entry.ScalePercent,
+                $"Profile '{profileName}' entry '{entry.Monitor}'");
+            if (error is not null)
+            {
+                return error;
+            }
+        }
+
+        return null;
+    }
+
     private static string? ValidateModeValues(uint? width, uint? height, double? refreshHz, int? rotation, int? scalePercent, string context)
     {
         if (width == 0)

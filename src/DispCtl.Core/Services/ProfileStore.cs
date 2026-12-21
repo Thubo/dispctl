@@ -191,6 +191,84 @@ public static partial class ProfileStore
         return true;
     }
 
+    /// <summary>
+    /// Serializes a single DisplayProfile to indented JSON using NativeAOT-safe source generation.
+    /// </summary>
+    public static string SerializeProfile(DisplayProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        return JsonSerializer.Serialize(profile, DispCtlJsonContext.Default.DisplayProfile);
+    }
+
+    /// <summary>
+    /// Parses and validates a single DisplayProfile JSON payload.
+    /// </summary>
+    public static bool TryParseAndValidateProfile(
+        string profileName,
+        string json,
+        out DisplayProfile? profile,
+        out string? error)
+    {
+        profile = null;
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            error = "Profile JSON cannot be empty.";
+            return false;
+        }
+
+        DisplayProfile? parsed;
+        try
+        {
+            parsed = JsonSerializer.Deserialize(json, DispCtlJsonContext.Default.DisplayProfile);
+        }
+        catch (JsonException ex)
+        {
+            error = $"Invalid JSON: {ex.Message}";
+            return false;
+        }
+
+        if (parsed is null)
+        {
+            error = "Profile JSON cannot be null.";
+            return false;
+        }
+
+        parsed.Unlisted ??= UnlistedBehaviors.Disable;
+        parsed.Displays ??= [];
+
+        string? validationError = ProfilePlanner.ValidateProfile(profileName, parsed);
+        if (validationError is not null)
+        {
+            error = validationError;
+            return false;
+        }
+
+        profile = parsed;
+        error = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Validates and saves a single named profile into profiles.json atomically without touching other profiles or aliases.
+    /// </summary>
+    public static void SaveProfile(string path, string profileName, DisplayProfile profile)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        ArgumentException.ThrowIfNullOrWhiteSpace(profileName);
+        DebugLogWriter.ValidateNoControlChars(profileName, nameof(profileName));
+        ArgumentNullException.ThrowIfNull(profile);
+
+        string? validationError = ProfilePlanner.ValidateProfile(profileName, profile);
+        if (validationError is not null)
+        {
+            throw new InvalidDataException(validationError);
+        }
+
+        var config = LoadIfExists(path);
+        config.Profiles[profileName] = profile;
+        Save(path, config);
+    }
+
     private static string FindOrCreateAlias(ProfileConfig config, DisplayInfo disp)
     {
         foreach (var kv in config.Monitors)

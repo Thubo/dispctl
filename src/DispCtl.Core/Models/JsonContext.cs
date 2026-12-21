@@ -9,6 +9,7 @@ namespace DispCtl.Core.Models;
     ReadCommentHandling = System.Text.Json.JsonCommentHandling.Skip,
     AllowTrailingCommas = true)]
 [JsonSerializable(typeof(ProfileConfig))]
+[JsonSerializable(typeof(DisplayProfile))]
 [JsonSerializable(typeof(List<DisplayInfo>))]
 [JsonSerializable(typeof(DiagnosticReport))]
 public sealed partial class DispCtlJsonContext : JsonSerializerContext

@@ -16,6 +16,7 @@ internal static unsafe class TrayNative
     public const uint WM_CLOSE = 0x0010;
     public const uint WM_SETFONT = 0x0030;
     public const uint WM_COMMAND = 0x0111;
+    public const uint WM_KEYDOWN = 0x0100;
     public const uint WM_LBUTTONUP = 0x0202;
     public const uint WM_RBUTTONUP = 0x0205;
     public const uint WM_APP = 0x8000;
@@ -29,6 +30,8 @@ internal static unsafe class TrayNative
     public const uint WS_CHILD = 0x40000000;
     public const uint WS_BORDER = 0x00800000;
     public const uint WS_TABSTOP = 0x00010000;
+    public const uint WS_VSCROLL = 0x00200000;
+    public const uint WS_HSCROLL = 0x00100000;
 
     // Extended window styles
     public const uint WS_EX_DLGMODALFRAME = 0x00000001;
@@ -36,10 +39,15 @@ internal static unsafe class TrayNative
     public const uint WS_EX_CLIENTEDGE = 0x00000200;
 
     // Edit & button control styles/messages
+    public const uint ES_MULTILINE = 0x0004;
+    public const uint ES_AUTOVSCROLL = 0x0040;
     public const uint ES_AUTOHSCROLL = 0x0080;
+    public const uint ES_WANTRETURN = 0x1000;
+    public const uint EM_SETSEL = 0x00B1;
     public const uint EM_SETLIMITTEXT = 0x00C5;
     public const uint BS_PUSHBUTTON = 0x0000;
     public const uint BS_DEFPUSHBUTTON = 0x0001;
+    public const int VK_CONTROL = 0x11;
 
     // System metrics, colors, cursors, fonts, and dialog IDs
     public const int COLOR_BTNFACE = 15;
@@ -211,6 +219,12 @@ internal static unsafe class TrayNative
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     public static extern int GetWindowTextW(IntPtr hWnd, char* lpString, int nMaxCount);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    public static extern int GetWindowTextLengthW(IntPtr hWnd);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    public static extern short GetKeyState(int nVirtKey);
 
     [DllImport("user32.dll", ExactSpelling = true)]
     public static extern IntPtr SetFocus(IntPtr hWnd);

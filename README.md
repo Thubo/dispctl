@@ -74,7 +74,7 @@ dispctl shortcut my_config --name "My Config"
 | --- | --- |
 | `dispctl.exe` | Console CLI for terminals, PowerShell scripts, and automation (`--json`, exit codes `0`–`3`). |
 | `dispctlw.exe` | Windowless launcher used by desktop/taskbar shortcuts (no console flash; native popup only on error; logs to `%LOCALAPPDATA%\dispctl\last_run.log`). |
-| `dispctl-tray.exe` | Self-sufficient system tray app: switch profiles (active checkmark), **Save Current Layout...**, **Update / Delete Profile**, **Create Desktop Shortcut**, **Start Menu Shortcut**, **Start with Windows**, **Confirm Mode (15s auto-revert)**, **Save Debug Dump**, and **Debug Log Mode**. |
+| `dispctl-tray.exe` | Self-sufficient system tray app: switch profiles (active checkmark), **Save Current Layout...**, **Inspect / Edit Current Profile...**, **Edit / Update / Delete Profile** (live JSON validation + **Save & Apply**), **Create Desktop Shortcut**, **Start Menu Shortcut**, **Start with Windows**, **Confirm Mode (15s auto-revert)**, **Save Debug Dump**, and **Debug Log Mode**. |
 
 ---
 

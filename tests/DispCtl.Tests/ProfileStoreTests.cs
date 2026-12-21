@@ -180,6 +180,80 @@ public sealed class ProfileStoreTests : IDisposable
         Assert.Throws<ArgumentException>(() => ProfileStore.DeleteProfile(path, "bad\nname"));
     }
 
+    [Fact]
+    public void SerializeAndParseProfile_RoundTripsValidProfile()
+    {
+        var original = new DispCtl.Core.Models.DisplayProfile
+        {
+            Unlisted = DispCtl.Core.Models.UnlistedBehaviors.Keep,
+            Displays =
+            [
+                new DispCtl.Core.Models.DisplayTargetConfig
+                {
+                    Monitor = "main",
+                    Width = 2560,
+                    Height = 1440,
+                    RefreshHz = 120,
+                    X = 0,
+                    Y = 0,
+                    Primary = true,
+                    Rotation = 90,
+                    Hdr = true,
+                    ScalePercent = 125
+                }
+            ]
+        };
+
+        string json = ProfileStore.SerializeProfile(original);
+        Assert.Contains("\"scale\": 125", json);
+        Assert.True(ProfileStore.TryParseAndValidateProfile("my_config", json, out var parsed, out string? error));
+        Assert.Null(error);
+        Assert.NotNull(parsed);
+        Assert.Equal("keep", parsed.Unlisted);
+        Assert.Single(parsed.Displays);
+        Assert.Equal(125, parsed.Displays[0].ScalePercent);
+        Assert.True(parsed.Displays[0].Hdr);
+        Assert.Equal(90, parsed.Displays[0].Rotation);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{ not valid json")]
+    [InlineData("""{ "unlisted": "disable", "displays": [] }""")]
+    [InlineData("""{ "unlisted": "disable", "displays": [null] }""")]
+    [InlineData("""{ "unlisted": "explode", "displays": [{ "monitor": "main" }] }""")]
+    [InlineData("""{ "unlisted": "disable", "displays": [{ "monitor": "main", "rotation": 45 }] }""")]
+    [InlineData("""{ "unlisted": "disable", "displays": [{ "monitor": "main", "scale": 111 }] }""")]
+    [InlineData("""{ "unlisted": "disable", "displays": [{ "monitor": "main", "refreshHz": -60 }] }""")]
+    [InlineData("""{ "unlisted": "disable", "displays": [{ "monitor": "" }] }""")]
+    public void TryParseAndValidateProfile_RejectsInvalidJsonAndInvalidValues(string json)
+    {
+        Assert.False(ProfileStore.TryParseAndValidateProfile("my_config", json, out var parsed, out string? error));
+        Assert.Null(parsed);
+        Assert.NotEmpty(error!);
+    }
+
+    [Fact]
+    public void SaveProfile_UpdatesSingleProfileWithoutAffectingOthers()
+    {
+        string path = Path.Combine(_tempDir, "save-profile.json");
+        var displays = new[] { MockDisplayBackend.PrimaryMonitor(), MockDisplayBackend.SecondaryMonitor() };
+        ProfileStore.SaveSnapshot(path, "my_config", displays);
+        ProfileStore.SaveSnapshot(path, "single_monitor", [displays[0]]);
+
+        var updated = new DispCtl.Core.Models.DisplayProfile
+        {
+            Unlisted = DispCtl.Core.Models.UnlistedBehaviors.Keep,
+            Displays = [new DispCtl.Core.Models.DisplayTargetConfig { Monitor = "acme-27q", RefreshHz = 60, Primary = true }]
+        };
+        ProfileStore.SaveProfile(path, "single_monitor", updated);
+
+        var loaded = ProfileStore.Load(path);
+        Assert.True(loaded.Profiles.ContainsKey("my_config"));
+        Assert.Equal("keep", loaded.Profiles["single_monitor"].Unlisted);
+        Assert.Equal(60, loaded.Profiles["single_monitor"].Displays[0].RefreshHz);
+    }
+
     public void Dispose()
     {
         try

@@ -20,6 +20,7 @@ internal static unsafe class Program
     internal const uint MenuIdUpdateBase = 2000;
     internal const uint MenuIdDeleteBase = 3000;
     internal const uint MenuIdShortcutBase = 4000;
+    internal const uint MenuIdEditBase = 4500;
 
     internal const uint MenuIdSaveCurrent = 5001;
     internal const uint MenuIdToggleConfirm = 5002;
@@ -30,6 +31,7 @@ internal static unsafe class Program
     internal const uint MenuIdToggleStartup = 5007;
     internal const uint MenuIdToggleStartMenu = 5008;
     internal const uint MenuIdExit = 5009;
+    internal const uint MenuIdEditCurrent = 5010;
 
     private static string? s_explicitConfigPath;
     private static string s_debugLogPath = DebugLogWriter.DefaultPersistentDebugLogPath;
@@ -223,6 +225,7 @@ internal static unsafe class Program
         s_menuOpen = true;
         IntPtr hMenu = IntPtr.Zero;
         IntPtr hUpdateMenu = IntPtr.Zero;
+        IntPtr hEditMenu = IntPtr.Zero;
         IntPtr hDeleteMenu = IntPtr.Zero;
         IntPtr hShortcutMenu = IntPtr.Zero;
         try
@@ -281,6 +284,24 @@ internal static unsafe class Program
             TrayNative.AppendMenuW(hMenu, TrayNative.MF_SEPARATOR, 0, null);
             TrayNative.AppendMenuW(hMenu, TrayNative.MF_STRING, MenuIdSaveCurrent, "Save Current Layout...");
 
+            if (activeProfile is not null)
+            {
+                TrayNative.AppendMenuW(
+                    hMenu,
+                    TrayNative.MF_STRING,
+                    MenuIdEditCurrent,
+                    $"Inspect / Edit Current Profile ({EscapeMenuText(activeProfile)})...");
+            }
+            else
+            {
+                TrayNative.AppendMenuW(
+                    hMenu,
+                    TrayNative.MF_STRING | TrayNative.MF_GRAYED | TrayNative.MF_DISABLED,
+                    0,
+                    "Inspect / Edit Current Profile (none active)");
+            }
+
+            hEditMenu = BuildProfileSubmenu(hMenu, "Edit Profile", profileNames, menuCount, MenuIdEditBase);
             hUpdateMenu = BuildProfileSubmenu(hMenu, "Update Profile", profileNames, menuCount, MenuIdUpdateBase);
             hDeleteMenu = BuildProfileSubmenu(hMenu, "Delete Profile", profileNames, menuCount, MenuIdDeleteBase);
             hShortcutMenu = BuildProfileSubmenu(hMenu, "Create Desktop Shortcut", profileNames, menuCount, MenuIdShortcutBase);
@@ -351,7 +372,7 @@ internal static unsafe class Program
                 return;
             }
 
-            HandleMenuCommand(hWnd, cmd, profileNames, configPath);
+            HandleMenuCommand(hWnd, cmd, profileNames, configPath, activeProfile);
         }
         finally
         {
@@ -362,6 +383,7 @@ internal static unsafe class Program
             }
             else
             {
+                if (hEditMenu != IntPtr.Zero) TrayNative.DestroyMenu(hEditMenu);
                 if (hUpdateMenu != IntPtr.Zero) TrayNative.DestroyMenu(hUpdateMenu);
                 if (hDeleteMenu != IntPtr.Zero) TrayNative.DestroyMenu(hDeleteMenu);
                 if (hShortcutMenu != IntPtr.Zero) TrayNative.DestroyMenu(hShortcutMenu);
@@ -399,7 +421,7 @@ internal static unsafe class Program
         return sub;
     }
 
-    private static void HandleMenuCommand(IntPtr hWnd, uint cmd, List<string> profileNames, string configPath)
+    private static void HandleMenuCommand(IntPtr hWnd, uint cmd, List<string> profileNames, string configPath, string? activeProfile)
     {
         int maxProfileCount = Math.Min(profileNames.Count, MaxTrayProfiles);
         if (cmd >= MenuIdProfileBase && cmd < MenuIdProfileBase + (uint)maxProfileCount)
@@ -426,10 +448,25 @@ internal static unsafe class Program
             return;
         }
 
+        if (cmd >= MenuIdEditBase && cmd < MenuIdEditBase + (uint)maxProfileCount)
+        {
+            string target = profileNames[(int)(cmd - MenuIdEditBase)];
+            bool isActive = string.Equals(target, activeProfile, StringComparison.OrdinalIgnoreCase);
+            EditProfile(hWnd, configPath, target, isActive);
+            return;
+        }
+
         switch (cmd)
         {
             case MenuIdSaveCurrent:
                 SaveCurrentLayout(hWnd, configPath);
+                break;
+
+            case MenuIdEditCurrent:
+                if (activeProfile is not null)
+                {
+                    EditProfile(hWnd, configPath, activeProfile, isActive: true);
+                }
                 break;
 
             case MenuIdToggleConfirm:
@@ -520,6 +557,44 @@ internal static unsafe class Program
         catch (Exception ex)
         {
             ShowError($"Failed to save profile '{name}': {ex.Message}");
+        }
+    }
+
+    private static void EditProfile(IntPtr hWnd, string configPath, string profileName, bool isActive)
+    {
+        try
+        {
+            var config = ProfileStore.Load(configPath);
+            if (!config.Profiles.TryGetValue(profileName, out var profile))
+            {
+                ShowError($"Profile '{profileName}' was not found.");
+                return;
+            }
+
+            var result = ProfileEditorDialog.Show(hWnd, s_hIcon, profileName, profile, isActive);
+            if (result.Action == ProfileEditorAction.Cancel || result.Profile is null)
+            {
+                return;
+            }
+
+            ProfileStore.SaveProfile(configPath, profileName, result.Profile);
+            if (s_debugLogMode)
+            {
+                DebugLogWriter.AppendTraceLine(s_debugLogPath, $"Edited profile '{profileName}' (action={result.Action}).");
+            }
+
+            if (result.Action == ProfileEditorAction.SaveAndApply)
+            {
+                ApplyProfile(profileName);
+            }
+            else
+            {
+                ShowInfo($"Saved changes to profile '{profileName}'.");
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError($"Failed to edit profile '{profileName}': {ex.Message}");
         }
     }
 

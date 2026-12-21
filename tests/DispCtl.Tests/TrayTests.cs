@@ -91,7 +91,17 @@ public sealed class TrayTests
         Assert.True(DispCtl.Tray.Program.MenuIdProfileBase + max <= DispCtl.Tray.Program.MenuIdUpdateBase);
         Assert.True(DispCtl.Tray.Program.MenuIdUpdateBase + max <= DispCtl.Tray.Program.MenuIdDeleteBase);
         Assert.True(DispCtl.Tray.Program.MenuIdDeleteBase + max <= DispCtl.Tray.Program.MenuIdShortcutBase);
-        Assert.True(DispCtl.Tray.Program.MenuIdShortcutBase + max < DispCtl.Tray.Program.MenuIdSaveCurrent);
+        Assert.True(DispCtl.Tray.Program.MenuIdShortcutBase + max <= DispCtl.Tray.Program.MenuIdEditBase);
+        Assert.True(DispCtl.Tray.Program.MenuIdEditBase + max < DispCtl.Tray.Program.MenuIdSaveCurrent);
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("a\nb\nc", "a\r\nb\r\nc")]
+    [InlineData("a\r\nb\rc", "a\r\nb\r\nc")]
+    public void ToWin32EditText_NormalizesLineEndingsToCrLf(string input, string expected)
+    {
+        Assert.Equal(expected, ProfileEditorDialog.ToWin32EditText(input));
     }
 
     [Theory]

@@ -179,7 +179,7 @@ All three binaries share the exact same engine, but serve different workflows:
 | --- | --- | --- | --- |
 | `dispctl.exe` | Console CLI | Terminals, PowerShell scripts, CI/automation | Prints structured text (or `--json`) to stdout and debug traces (`--verbose`) to stderr. Exit codes `0`–`3`. |
 | `dispctlw.exe` | Windowless GUI (`WinExe`) | Desktop shortcuts, Taskbar pins, Stream Deck, hotkeys | Runs silently with zero console flash. Logs every run (including debug trace and elapsed ms) to `%LOCALAPPDATA%\dispctl\last_run.log` and shows a popup **only** if something fails. |
-| `dispctl-tray.exe` | System tray app (`WinExe`) | Zero-terminal profile management & one-click switching | Lists saved profiles (active checkmark), **Save Current Layout...**, **Update / Delete Profile**, **Create Desktop Shortcut**, **Start Menu Shortcut**, **Start with Windows**, **Confirm Mode (15s auto-revert)**, quick links to `profiles.json` / `last_run.log`, **Save Debug Dump**, and **Debug Log Mode**. Supports `--config <path>`, `--verbose`, and `--log <path>`. |
+| `dispctl-tray.exe` | System tray app (`WinExe`) | Zero-terminal profile management & one-click switching | Lists saved profiles (active checkmark), **Save Current Layout...**, **Inspect / Edit Current Profile...**, **Edit / Update / Delete Profile** (with live validation and **Save & Apply**), **Create Desktop Shortcut**, **Start Menu Shortcut**, **Start with Windows**, **Confirm Mode (15s auto-revert)**, quick links to `profiles.json` / `last_run.log`, **Save Debug Dump**, and **Debug Log Mode**. Supports `--config <path>`, `--verbose`, and `--log <path>`. |
 
 ### Using the System Tray Picker (Zero-Terminal Workflow)
 
@@ -187,7 +187,7 @@ All three binaries share the exact same engine, but serve different workflows:
 2. Left- or right-click the monitor icon in the Windows notification area.
 3. Arrange your monitors in Windows Display Settings, then click **Save Current Layout...** to save your first profile (no terminal needed).
 4. Click any saved profile to switch immediately (enable **Confirm Mode** first if you want a 15-second auto-revert safety prompt).
-5. Use the **Update Profile**, **Delete Profile**, and **Create Desktop Shortcut** submenus to manage layouts and create silent `.lnk` shortcuts for pinning to your taskbar.
+5. Use **Inspect / Edit Current Profile...** (or the **Edit Profile** submenu) to view or manually tweak a profile's JSON with live validation and one-click **Save & Apply**, or use **Update Profile**, **Delete Profile**, and **Create Desktop Shortcut** to manage layouts and create silent `.lnk` shortcuts for pinning to your taskbar.
 6. Check **Start with Windows** (per-user `HKCU\...\Run` entry, no admin required) and/or **Start Menu Shortcut** (`%APPDATA%\Microsoft\Windows\Start Menu\Programs\dispctl.lnk`).
 
 `dispctl-tray.exe` is single-instance (launching it twice won't duplicate icons) and automatically restores its tray icon if Windows Explorer restarts. For safety, **Open profiles.json**, **Open last_run.log**, and **Save Debug Dump** only open `.json`, `.txt`, and `.log` files with Windows's default shell handler; any other file extension is opened safely in Notepad.
