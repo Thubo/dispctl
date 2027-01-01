@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.3.1"
+  #define AppVersion "0.3.2"
 #endif
 #ifndef AppPublisher
   #define AppPublisher "dispctl"
@@ -15,7 +15,7 @@
 #endif
 
 [Setup]
-AppId={{7E8E6E4A-2D3F-4A9D-8B62-9F53B9C17D01}}
+AppId={{7E8E6E4A-2D3F-4A9D-8B62-9F53B9C17D01}
 AppName=dispctl
 AppVersion={#AppVersion}
 AppVerName=dispctl {#AppVersion}
@@ -36,7 +36,7 @@ OutputDir={#OutputDir}
 OutputBaseFilename=dispctl-v{#AppVersion}-win-x64-setup
 Compression=lzma2/max
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dynamic
 UninstallDisplayIcon={sys}\imageres.dll,109
 
 [Languages]

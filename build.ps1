@@ -11,6 +11,9 @@ $root = $PSScriptRoot
 $sln = Join-Path $root 'dispctl.sln'
 $dist = Join-Path $root $OutputDir
 
+Push-Location $root
+try {
+
 if ($SelfContained -and $NativeAot) {
     throw 'Specify either -SelfContained or -NativeAot, not both.'
 }
@@ -33,7 +36,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if (-not $SkipTests) {
     Write-Host 'Running unit tests...'
-    dotnet test $sln --configuration $Configuration --no-build
+    dotnet test --solution $sln --configuration $Configuration --no-build
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
@@ -97,3 +100,7 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 Write-Host ''
 Write-Host "Published binaries in ${dist}:"
 Get-ChildItem -Path $dist -Filter '*.exe' | Select-Object Name, @{ Name = 'SizeMB'; Expression = { [math]::Round($_.Length / 1MB, 2) } } | Format-Table -AutoSize
+}
+finally {
+    Pop-Location
+}

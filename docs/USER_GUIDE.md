@@ -20,7 +20,7 @@ A practical, step-by-step guide to installing, configuring, and using **dispctl*
 
 ### Requirements
 - **Windows 10 or Windows 11 (64-bit / x64)**
-- **No .NET install required** when using the standalone **NativeAOT** `.zip` from GitHub Releases. *(If you build from source without `-SelfContained` or `-NativeAot`, the .NET 8 Runtime is required.)*
+- **No .NET install required** when using the standalone **NativeAOT** `.zip` from GitHub Releases. *(If you build from source without `-SelfContained` or `-NativeAot`, the .NET 10 Runtime is required.)*
 
 ### Installing with WinGet *(once published)*
 
@@ -32,7 +32,7 @@ WinGet automatically adds `dispctl`, `dispctlw`, and `dispctl-tray` to your `PAT
 
 ### Installing with the Per-User Installer (`Setup.exe`)
 
-1. Download the latest `dispctl-v0.3.1-win-x64-setup.exe` from the repository's **Releases** page.
+1. Download the latest `dispctl-v0.3.2-win-x64-setup.exe` from the repository's **Releases** page.
 2. Run the installer — **no administrator rights or .NET install required**.
    - Installs to `%LOCALAPPDATA%\dispctl\bin`.
    - Adds a **Start Menu → `dispctl`** shortcut so you can launch the tray picker immediately without a terminal.
@@ -44,13 +44,13 @@ WinGet automatically adds `dispctl`, `dispctlw`, and `dispctl-tray` to your `PAT
 1. Download the latest `dispctl-v*-win-x64.zip` from the repository's **Releases** page.
 2. *(Optional)* Verify the checksum against the companion `.sha256` file:
    ```powershell
-   Get-FileHash .\dispctl-v0.3.1-win-x64.zip -Algorithm SHA256
+   Get-FileHash .\dispctl-v0.3.2-win-x64.zip -Algorithm SHA256
    ```
 3. Unzip it into a permanent folder — avoid leaving it in `Downloads` so shortcuts never break. A good default is `%LOCALAPPDATA%\dispctl\bin`:
    ```powershell
    $installDir = "$env:LOCALAPPDATA\dispctl\bin"
    New-Item -ItemType Directory -Path $installDir -Force | Out-Null
-   Expand-Archive .\dispctl-v0.3.1-win-x64.zip -DestinationPath $installDir -Force
+   Expand-Archive .\dispctl-v0.3.2-win-x64.zip -DestinationPath $installDir -Force
    ```
 4. *(Optional)* Add that folder to your **User `PATH`** so you can run `dispctl` from any terminal without typing the full path:
    - **PowerShell:**

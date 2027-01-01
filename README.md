@@ -144,10 +144,10 @@ You can also click **Save Debug Dump** or toggle **Debug Log Mode** inside `disp
 
 ## Building from Source
 
-Requires the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows:
+Requires the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows:
 
 ```powershell
-# Framework-dependent single-file exes (fast, tiny, requires .NET 8 runtime)
+# Framework-dependent single-file exes (fast, tiny, requires .NET 10 runtime)
 .\build.ps1
 
 # Trimmed self-contained single-file exes (no runtime or C++ Build Tools required)
@@ -166,7 +166,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 Run tests directly:
 
 ```powershell
-dotnet test dispctl.sln --configuration Release
+dotnet test --solution dispctl.sln --configuration Release
 ```
 
 ---

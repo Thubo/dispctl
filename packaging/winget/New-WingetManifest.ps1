@@ -13,6 +13,8 @@ param(
     [ValidateSet('inno', 'zip')]
     [string]$InstallerType = 'inno',
 
+    [string]$SchemaVersion = '1.28.0',
+
     [string]$ReleaseDate = (Get-Date -Format 'yyyy-MM-dd'),
 
     [string]$OutputDir
@@ -49,6 +51,10 @@ if ($ReleaseDate -notmatch '^\d{4}-\d{2}-\d{2}$') {
     throw "Invalid ReleaseDate '$ReleaseDate'. Expected YYYY-MM-DD."
 }
 
+if ($SchemaVersion -notmatch '^\d+\.\d+\.\d+$') {
+    throw "Invalid SchemaVersion '$SchemaVersion'. Expected major.minor.patch format like '1.28.0'."
+}
+
 $packageId = "$Publisher.dispctl"
 $targetDir = if ($OutputDir) {
     [System.IO.Path]::GetFullPath($OutputDir)
@@ -63,17 +69,17 @@ $repoUrl = "https://github.com/$GitHubRepo"
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 
 $versionYaml = @"
-# yaml-language-server: `$schema=https://aka.ms/winget-manifest.version.1.9.0.schema.json
+# yaml-language-server: `$schema=https://aka.ms/winget-manifest.version.$SchemaVersion.schema.json
 
 PackageIdentifier: $packageId
 PackageVersion: $Version
 DefaultLocale: en-US
 ManifestType: version
-ManifestVersion: 1.9.0
+ManifestVersion: $SchemaVersion
 "@
 
 $localeYaml = @"
-# yaml-language-server: `$schema=https://aka.ms/winget-manifest.defaultLocale.1.9.0.schema.json
+# yaml-language-server: `$schema=https://aka.ms/winget-manifest.defaultLocale.$SchemaVersion.schema.json
 
 PackageIdentifier: $packageId
 PackageVersion: $Version
@@ -86,9 +92,16 @@ PackageUrl: $repoUrl
 License: MIT
 LicenseUrl: $repoUrl/blob/main/LICENSE
 ShortDescription: Native Windows 10/11 CCD display profile switcher and CLI
-Description: |-
-  dispctl is a lightweight, native Windows 10/11 display profile switcher built directly on the Windows CCD (Connecting and Configuring Displays) API.
-  Identify monitors reliably by hardware identity (devicePath, EDID, friendly name), switch multi-monitor topology, refresh rates, HDR, and DPI scaling atomically using exact DXGI rational timings, validate changes with --dry-run, guard risky switches with --confirm auto-revert, generate silent taskbar shortcuts with custom icons via dispctlw.exe, and save, update, delete, and switch profiles or create Start Menu and desktop shortcuts from the system tray via dispctl-tray.exe.
+Description: >-
+  dispctl is a lightweight, native Windows 10/11 display profile switcher built directly on the
+  Windows CCD (Connecting and Configuring Displays) API.
+
+  Identify monitors reliably by hardware identity (devicePath, EDID, friendly name), switch
+  multi-monitor topology, refresh rates, HDR, and DPI scaling atomically using exact DXGI
+  rational timings, validate changes with --dry-run, guard risky switches with --confirm
+  auto-revert, generate silent taskbar shortcuts with custom icons via dispctlw.exe, and save,
+  update, delete, and switch profiles or create Start Menu and desktop shortcuts from the system
+  tray via dispctl-tray.exe.
 Moniker: dispctl
 Tags:
   - ccd
@@ -100,13 +113,13 @@ Tags:
   - refresh-rate
 ReleaseNotesUrl: $repoUrl/releases/tag/v$Version
 ManifestType: defaultLocale
-ManifestVersion: 1.9.0
+ManifestVersion: $SchemaVersion
 "@
 
 if ($InstallerType -eq 'inno') {
     $installerUrl = "$repoUrl/releases/download/v$Version/dispctl-v$Version-win-x64-setup.exe"
     $installerYaml = @"
-# yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+# yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.$SchemaVersion.schema.json
 
 PackageIdentifier: $packageId
 PackageVersion: $Version
@@ -126,13 +139,13 @@ Installers:
     InstallerUrl: $installerUrl
     InstallerSha256: $shaUpper
 ManifestType: installer
-ManifestVersion: 1.9.0
+ManifestVersion: $SchemaVersion
 "@
 }
 else {
     $installerUrl = "$repoUrl/releases/download/v$Version/dispctl-v$Version-win-x64.zip"
     $installerYaml = @"
-# yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.1.9.0.schema.json
+# yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.$SchemaVersion.schema.json
 
 PackageIdentifier: $packageId
 PackageVersion: $Version
@@ -154,7 +167,7 @@ Installers:
     InstallerUrl: $installerUrl
     InstallerSha256: $shaUpper
 ManifestType: installer
-ManifestVersion: 1.9.0
+ManifestVersion: $SchemaVersion
 "@
 }
 
@@ -162,7 +175,7 @@ ManifestVersion: 1.9.0
 [System.IO.File]::WriteAllText((Join-Path $targetDir "$packageId.locale.en-US.yaml"), ($localeYaml -replace "`r?`n", "`n") + "`n", $utf8NoBom)
 [System.IO.File]::WriteAllText((Join-Path $targetDir "$packageId.installer.yaml"), ($installerYaml -replace "`r?`n", "`n") + "`n", $utf8NoBom)
 
-Write-Host "Generated WinGet 1.9.0 ($InstallerType) manifests in:"
+Write-Host "Generated WinGet $SchemaVersion ($InstallerType) manifests in:"
 Write-Host "  $targetDir"
 Write-Host ''
 Write-Host 'Next step (validate locally):'
