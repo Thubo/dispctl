@@ -112,11 +112,23 @@ Tags:
   - profiles
   - refresh-rate
 ReleaseNotesUrl: $repoUrl/releases/tag/v$Version
+Documentations:
+  - DocumentLabel: User Guide
+    DocumentUrl: $repoUrl/blob/main/docs/USER_GUIDE.md
 ManifestType: defaultLocale
 ManifestVersion: $SchemaVersion
 "@
 
 if ($InstallerType -eq 'inno') {
+    $issPath = Join-Path $repoRoot 'packaging\inno\dispctl.iss'
+    $issContent = Get-Content -Path $issPath -Raw
+    if ($issContent -notmatch '(?m)^AppId=(.+?)\r?$') {
+        throw "Could not find AppId in '$issPath'."
+    }
+    $rawAppId = $Matches[1].Trim()
+    # Inno Setup escapes literal '{' as '{{'; unescape and append '_is1' for the Uninstall registry key.
+    $productCode = ($rawAppId -replace '\{\{', '{') + '_is1'
+
     $installerUrl = "$repoUrl/releases/download/v$Version/dispctl-v$Version-win-x64-setup.exe"
     $installerYaml = @"
 # yaml-language-server: `$schema=https://aka.ms/winget-manifest.installer.$SchemaVersion.schema.json
@@ -129,6 +141,7 @@ MinimumOSVersion: 10.0.17763.0
 Scope: user
 InstallerType: inno
 UpgradeBehavior: install
+RepairBehavior: installer
 Commands:
   - dispctl
   - dispctlw
@@ -138,6 +151,10 @@ Installers:
   - Architecture: x64
     InstallerUrl: $installerUrl
     InstallerSha256: $shaUpper
+    ProductCode: '$productCode'
+    AppsAndFeaturesEntries:
+      - DisplayName: dispctl $Version
+        ProductCode: '$productCode'
 ManifestType: installer
 ManifestVersion: $SchemaVersion
 "@
